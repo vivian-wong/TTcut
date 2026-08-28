@@ -1,0 +1,6 @@
+-r requirements-common.txt
+numpy<2; sys_platform == "darwin" and platform_machine == "x86_64"
+opencv-python==4.8.0.74; sys_platform == "darwin" and platform_machine == "x86_64"
+opencv-python==4.13.0.92; not (sys_platform == "darwin" and platform_machine == "x86_64")
+torch==2.2.0; sys_platform == "darwin" and platform_machine == "x86_64"
+torch==2.12.1; not (sys_platform == "darwin" and platform_machine == "x86_64")
