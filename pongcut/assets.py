@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 
 
@@ -14,11 +15,25 @@ EXPECTED_MODELS = {
 
 def _candidate_directories() -> tuple[Path, ...]:
     package_root = Path(__file__).resolve().parents[1]
-    candidates = (Path.cwd() / "models", package_root / "models")
-    return tuple(dict.fromkeys(candidate.resolve() for candidate in candidates))
+    configured = os.environ.get("TTCUT_BLURBALL_WEIGHTS")
+    configured_directory = Path(configured).expanduser().parent if configured else None
+    candidates = (
+        configured_directory,
+        Path.cwd() / "models",
+        package_root / "models",
+        Path.home() / ".ttcut" / "models",
+    )
+    return tuple(dict.fromkeys(
+        candidate.resolve() for candidate in candidates if candidate is not None
+    ))
 
 
 def locate_models() -> Path:
+    configured = os.environ.get("TTCUT_BLURBALL_WEIGHTS")
+    if configured:
+        configured_path = Path(configured).expanduser()
+        if configured_path.is_file():
+            return configured_path.parent.resolve()
     for directory in _candidate_directories():
         if all((directory / name).is_file() for name in EXPECTED_MODELS):
             return directory

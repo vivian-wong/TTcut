@@ -10,6 +10,7 @@ from .errors import NoRalliesError
 
 
 RALLY_MERGE_GAP_SECONDS = 5.0
+FINAL_RALLY_TAIL_SECONDS = 1.0
 PRE_ROLL_SECONDS = 0.5
 POST_ROLL_SECONDS = 0.0
 
@@ -31,13 +32,17 @@ def _roll_seconds(value: float, name: str) -> float:
 def select_rallies(
     rallies: Sequence[RallySummary],
     threshold: int,
+    *,
+    mode: str = "highlights",
 ) -> tuple[RallySummary, ...]:
-    if threshold not in {1, 3, 5}:
-        raise ValueError("Threshold must be 1, 3, or 5.")
+    if mode not in {"all", "highlights"}:
+        raise ValueError("Mode must be all or highlights.")
+    if mode == "highlights" and threshold not in {1, 3, 5, 7}:
+        raise ValueError("Threshold must be 1, 3, 5, or 7.")
     return tuple(sorted(
         (
             rally for rally in rallies
-            if rally.bounce_count > threshold
+            if (mode == "all" or rally.bounce_count > threshold)
             and rally.end_time > rally.start_time
         ),
         key=lambda rally: (rally.start_time, rally.end_time),
@@ -46,21 +51,35 @@ def select_rallies(
 
 def build_segments(
     rallies: Sequence[RallySummary],
-    threshold: int,
+    threshold: int | None,
     video_duration: float,
     *,
     pre_roll_seconds: float = PRE_ROLL_SECONDS,
     post_roll_seconds: float = POST_ROLL_SECONDS,
+    mode: str = "highlights",
+    final_rally_tail_seconds: float = 0.0,
 ) -> tuple[ClipSegment, ...]:
-    if threshold not in {1, 3, 5}:
-        raise ValueError("Threshold must be 1, 3, or 5.")
+    if mode not in {"all", "highlights"}:
+        raise ValueError("Mode must be all or highlights.")
+    if mode == "highlights" and threshold not in {1, 3, 5, 7}:
+        raise ValueError("Threshold must be 1, 3, 5, or 7.")
     if video_duration <= 0:
         raise ValueError("Video duration must be positive.")
     pre_roll_seconds = _roll_seconds(pre_roll_seconds, "pre_roll_seconds")
     post_roll_seconds = _roll_seconds(post_roll_seconds, "post_roll_seconds")
+    final_rally_tail_seconds = _roll_seconds(
+        final_rally_tail_seconds,
+        "final_rally_tail_seconds",
+    )
 
-    selected = select_rallies(rallies, threshold)
+    selected = select_rallies(
+        rallies,
+        1 if threshold is None else threshold,
+        mode=mode,
+    )
     if not selected:
+        if mode == "all":
+            raise NoRalliesError("No valid rallies were detected.")
         raise NoRalliesError(f"No rallies found with more than {threshold} bounces.")
 
     raw: list[list[float | int]] = []
@@ -75,7 +94,10 @@ def build_segments(
     segments: list[ClipSegment] = []
     for raw_start, raw_end, rally_count in raw:
         start = max(0.0, float(raw_start) - pre_roll_seconds)
-        end = min(video_duration, float(raw_end) + post_roll_seconds)
+        end = min(
+            video_duration,
+            float(raw_end) + final_rally_tail_seconds + post_roll_seconds,
+        )
         if end <= start:
             continue
         if segments and start <= segments[-1].end:

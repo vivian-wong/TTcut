@@ -27,8 +27,9 @@ class AnalysisResult:
 
 
 class _Progress:
-    def __init__(self):
+    def __init__(self, callback=None):
         self.last: dict[str, int] = {}
+        self.callback = callback
 
     def __call__(self, stage: str, current: int, total: int) -> None:
         if total <= 0:
@@ -38,6 +39,8 @@ class _Progress:
         if current not in (0, total) and bucket <= self.last.get(stage, -1):
             return
         self.last[stage] = bucket
+        if self.callback is not None:
+            self.callback(stage, current, total)
         print(f"{stage}: {percent}%", flush=True)
 
 
@@ -75,16 +78,21 @@ def _run_with_device(
     )
 
 
-def analyze(video_value: str | Path) -> AnalysisResult:
+def analyze(
+    video_value: str | Path,
+    *,
+    device: str = "auto",
+    progress_callback=None,
+) -> AnalysisResult:
     video_path = validate_video_path(video_value)
     info = probe_video(video_path)
     model_paths = verify_models()
-    selected_device = resolve_device("auto").type
-    progress = _Progress()
+    selected_device = resolve_device(device).type
+    progress = _Progress(progress_callback)
     try:
         return _run_with_device(video_path, info, model_paths, selected_device, progress)
     except (DeviceError, RuntimeError, NotImplementedError) as exc:
-        if selected_device == "cpu":
+        if selected_device == "cpu" or device != "auto":
             raise
         print(f"{selected_device} failed ({exc}); retrying on CPU", flush=True)
         return _run_with_device(video_path, info, model_paths, "cpu", progress)

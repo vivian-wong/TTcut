@@ -21,9 +21,15 @@ def build_parser() -> argparse.ArgumentParser:
         "threshold",
         type=int,
         nargs="?",
-        choices=(1, 3, 5),
+        choices=(1, 3, 5, 7),
         default=1,
         help="Keep rallies with more than this many bounces; default: 1.",
+    )
+    parser.add_argument(
+        "--device",
+        choices=("auto", "cpu", "cuda", "mps"),
+        default="auto",
+        help="Inference device; auto selects CUDA, Apple MPS, then CPU.",
     )
     parser.add_argument("--version", action="version", version=__version__)
     return parser
@@ -40,7 +46,7 @@ def main(argv: list[str] | None = None) -> int:
         from .metadata import metadata_path, write_metadata
         from .segments import build_segments
 
-        result = analyze(args.video)
+        result = analyze(args.video, device=args.device)
         segments = build_segments(result.rallies, args.threshold, result.duration)
         metadata_output = metadata_path(result.video_path, args.threshold)
         if metadata_output.exists():

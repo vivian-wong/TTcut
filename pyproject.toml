@@ -3,13 +3,14 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "pongcut"
-version = "0.1.0"
-description = "Minimal terminal-first table-tennis rally cutter"
+name = "ttcut"
+version = "0.2.0"
+description = "Cross-platform table-tennis rally cutter for macOS and Linux"
 requires-python = ">=3.12,<3.13"
 
 [project.scripts]
+ttcut = "ttcut.cli:main"
 pongcut = "pongcut.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["pongcut*", "ttcut_worker*"]
+include = ["pongcut*", "ttcut*", "ttcut_worker*"]
