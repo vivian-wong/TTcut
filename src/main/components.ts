@@ -1,4 +1,5 @@
 import { access, mkdir, rename, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { app } from 'electron';
 import type { ComponentStatus } from '../shared/contracts';
@@ -13,6 +14,9 @@ import {
   analysisRuntimePython,
   expectedTorchVersion,
   isAnalysisRuntimeVariant,
+  MACOS_RUNTIME_DIRECTORY,
+  MACOS_RUNTIME_VARIANT,
+  macosRuntimePython,
   type AnalysisRuntimeVariant,
 } from './runtime-layout';
 import { resolveInstallationLayout } from './installation-layout';
@@ -25,6 +29,8 @@ export type AnalysisRuntimeDiagnostics = {
   torchVersion: string | null;
   torchCudaVersion: string | null;
   cudaAvailable: boolean | null;
+  mpsAvailable: boolean | null;
+  mpsSmoke: boolean | null;
   gpuName: string | null;
   gpuCapability: unknown[] | null;
   cudaArchList: unknown[] | null;
@@ -60,6 +66,8 @@ function runtimeDiagnostics(
     torchVersion: typeof value.torch === 'string' ? value.torch : null,
     torchCudaVersion: typeof value.torch_cuda === 'string' ? value.torch_cuda : null,
     cudaAvailable: typeof value.cuda_available === 'boolean' ? value.cuda_available : null,
+    mpsAvailable: typeof value.mps_available === 'boolean' ? value.mps_available : null,
+    mpsSmoke: typeof value.mps_smoke === 'boolean' ? value.mps_smoke : null,
     gpuName: typeof value.device_name === 'string' ? value.device_name : null,
     gpuCapability: Array.isArray(value.device_capability) ? value.device_capability : null,
     cudaArchList: Array.isArray(value.cuda_arch_list) ? value.cuda_arch_list : null,
@@ -125,10 +133,12 @@ export function formatAnalysisRuntimeDiagnostics(error: unknown): string | null 
     return `${value.slice(0, maximumLength)}...[truncated ${value.length - maximumLength} chars]`;
   };
   return [
-    `python.exe path=${JSON.stringify(diagnostics.pythonExecutable)}`,
+    `python path=${JSON.stringify(diagnostics.pythonExecutable)}`,
     `torch.__version__=${JSON.stringify(diagnostics.torchVersion)}`,
     `torch.version.cuda=${JSON.stringify(diagnostics.torchCudaVersion)}`,
     `torch.cuda.is_available()=${JSON.stringify(diagnostics.cudaAvailable)}`,
+    `torch.backends.mps.is_available()=${JSON.stringify(diagnostics.mpsAvailable)}`,
+    `MPS smoke test=${JSON.stringify(diagnostics.mpsSmoke)}`,
     `GPU name=${JSON.stringify(diagnostics.gpuName)}`,
     `GPU capability=${JSON.stringify(diagnostics.gpuCapability)}`,
     `torch.cuda.get_arch_list()=${JSON.stringify(diagnostics.cudaArchList)}`,
@@ -147,8 +157,10 @@ async function exists(value: string): Promise<boolean> {
   }
 }
 
-export type RuntimeLocation = AnalysisRuntimeVariant | 'external' | 'legacy';
+export type RuntimeLocation = AnalysisRuntimeVariant | typeof MACOS_RUNTIME_VARIANT | 'external' | 'legacy';
 export type MediaEncoder = 'libopenh264' | 'libx264';
+type RequestedDevice = 'auto' | 'cuda' | 'mps' | 'cpu';
+type ExpectedRuntimeVariant = AnalysisRuntimeVariant | typeof MACOS_RUNTIME_VARIANT;
 
 export type ComponentPaths = {
   python: string | null;
@@ -162,10 +174,44 @@ export type ComponentPaths = {
 };
 
 type RuntimeCandidate = { python: string; variant: RuntimeLocation };
-type MediaCandidate = { ffmpeg: string; ffprobe: string; encoder: MediaEncoder };
+type MediaCandidate = { ffmpeg: string; ffprobe: string; encoder: MediaEncoder | 'auto' };
 
 function resource(...parts: string[]): string {
   return path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(), ...parts);
+}
+
+function commandPath(command: string): string | null {
+  const result = spawnSync('which', [command], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  if (result.status !== 0) return null;
+  const value = result.stdout.trim();
+  return value || null;
+}
+
+function macBinaryCandidates(name: string): string[] {
+  const values = [
+    `/opt/homebrew/bin/${name}`,
+    `/usr/local/bin/${name}`,
+    `/usr/bin/${name}`,
+    commandPath(name),
+  ];
+  return [...new Set(values.filter((value): value is string => Boolean(value)))];
+}
+
+function macPythonCandidates(): string[] {
+  const home = app.getPath('home');
+  const values = [
+    process.env.TTCUT_PYTHON,
+    path.join(home, 'Library', 'Python', '3.12', 'bin', 'python3'),
+    path.join(home, '.pyenv', 'shims', 'python3.12'),
+    '/opt/homebrew/bin/python3.12',
+    '/usr/local/bin/python3.12',
+    '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3',
+    path.join(app.getAppPath(), '.venv', 'bin', 'python3'),
+    path.join(app.getAppPath(), '.venv', 'bin', 'python'),
+    commandPath('python3.12'),
+    commandPath('python3'),
+  ];
+  return [...new Set(values.filter((value): value is string => Boolean(value)))];
 }
 
 export function managedComponentsRoot(): string {
@@ -175,14 +221,35 @@ export function managedComponentsRoot(): string {
   return resolveInstallationLayout().componentRoot;
 }
 
-function requestedVariants(device: 'auto' | 'cuda' | 'cpu'): AnalysisRuntimeVariant[] {
+function requestedVariants(device: RequestedDevice): AnalysisRuntimeVariant[] {
   if (device === 'cpu') return ['cpu'];
   if (device === 'cuda') return ['cu132', 'cu126'];
+  if (device === 'mps') return [];
   return ['cu132', 'cu126', 'cpu'];
 }
 
-async function runtimeCandidates(device: 'auto' | 'cuda' | 'cpu'): Promise<RuntimeCandidate[]> {
+async function runtimeCandidates(device: RequestedDevice): Promise<RuntimeCandidate[]> {
   const managedRoot = managedComponentsRoot();
+  if (process.platform === 'darwin') {
+    const candidates: RuntimeCandidate[] = [];
+    if (process.env.TTCUT_PYTHON) candidates.push({ python: process.env.TTCUT_PYTHON, variant: 'external' });
+    candidates.push({
+      python: path.join(managedRoot, ...macosRuntimePython().split('/')),
+      variant: MACOS_RUNTIME_VARIANT,
+    });
+    for (const python of macPythonCandidates()) {
+      candidates.push({ python, variant: 'external' });
+    }
+    const seen = new Set<string>();
+    const available: RuntimeCandidate[] = [];
+    for (const candidate of candidates) {
+      const key = path.resolve(candidate.python);
+      if (seen.has(key) || !await exists(candidate.python)) continue;
+      seen.add(key);
+      available.push(candidate);
+    }
+    return available;
+  }
   const allowDevelopmentFallbacks = !app.isPackaged && !(
     process.env.TTCUT_E2E === '1' && process.env.TTCUT_E2E_DISABLE_DEV_COMPONENTS === '1'
   );
@@ -214,33 +281,68 @@ async function mediaCandidates(): Promise<MediaCandidate[]> {
   const managedRoot = managedComponentsRoot();
   const raw: MediaCandidate[] = [];
   if (process.env.TTCUT_FFMPEG && process.env.TTCUT_FFPROBE) {
-    raw.push({ ffmpeg: process.env.TTCUT_FFMPEG, ffprobe: process.env.TTCUT_FFPROBE, encoder: 'libopenh264' });
+    raw.push({
+      ffmpeg: process.env.TTCUT_FFMPEG,
+      ffprobe: process.env.TTCUT_FFPROBE,
+      encoder: process.platform === 'darwin' ? 'auto' : 'libopenh264',
+    });
   }
-  raw.push(
-    {
-      ffmpeg: path.join(managedRoot, 'ffmpeg-x264-N-125716-g1b1f602699', 'bin', 'ffmpeg.exe'),
-      ffprobe: path.join(managedRoot, 'ffmpeg-x264-N-125716-g1b1f602699', 'bin', 'ffprobe.exe'),
-      encoder: 'libx264',
-    },
-    {
-      ffmpeg: path.join(managedRoot, 'ffmpeg-8.1', 'bin', 'ffmpeg.exe'),
-      ffprobe: path.join(managedRoot, 'ffmpeg-8.1', 'bin', 'ffprobe.exe'),
-      encoder: 'libopenh264',
-    },
-    {
-      ffmpeg: resource('resources', 'ffmpeg', 'ffmpeg.exe'),
-      ffprobe: resource('resources', 'ffmpeg', 'ffprobe.exe'),
-      encoder: 'libopenh264',
-    },
-  );
+  if (process.platform === 'darwin') {
+    const managedCandidates: Array<[string, MediaEncoder | 'auto']> = [
+      ['ffmpeg-x264-N-125716-g1b1f602699', 'libx264' as const],
+      ['ffmpeg-8.1', 'auto' as const],
+      ['ffmpeg-macos', 'auto' as const],
+    ];
+    for (const [directory, encoder] of managedCandidates) {
+      const ffmpeg = path.join(managedRoot, directory, 'bin', 'ffmpeg');
+      const ffprobe = path.join(managedRoot, directory, 'bin', 'ffprobe');
+      raw.push({ ffmpeg, ffprobe, encoder });
+    }
+    raw.push({
+      ffmpeg: resource('resources', 'ffmpeg', 'ffmpeg'),
+      ffprobe: resource('resources', 'ffmpeg', 'ffprobe'),
+      encoder: 'auto',
+    });
+    const ffmpegPaths = macBinaryCandidates('ffmpeg');
+    const ffprobePaths = macBinaryCandidates('ffprobe');
+    for (const ffmpeg of ffmpegPaths) {
+      const sibling = path.join(path.dirname(ffmpeg), 'ffprobe');
+      const ffprobe = ffprobePaths.includes(sibling) ? sibling : ffprobePaths[0];
+      if (ffprobe) raw.push({ ffmpeg, ffprobe, encoder: 'auto' });
+    }
+  } else {
+    raw.push(
+      {
+        ffmpeg: path.join(managedRoot, 'ffmpeg-x264-N-125716-g1b1f602699', 'bin', 'ffmpeg.exe'),
+        ffprobe: path.join(managedRoot, 'ffmpeg-x264-N-125716-g1b1f602699', 'bin', 'ffprobe.exe'),
+        encoder: 'libx264',
+      },
+      {
+        ffmpeg: path.join(managedRoot, 'ffmpeg-8.1', 'bin', 'ffmpeg.exe'),
+        ffprobe: path.join(managedRoot, 'ffmpeg-8.1', 'bin', 'ffprobe.exe'),
+        encoder: 'libopenh264',
+      },
+      {
+        ffmpeg: resource('resources', 'ffmpeg', 'ffmpeg.exe'),
+        ffprobe: resource('resources', 'ffmpeg', 'ffprobe.exe'),
+        encoder: 'libopenh264',
+      },
+    );
+  }
   const available: MediaCandidate[] = [];
+  const seen = new Set<string>();
   for (const candidate of raw) {
-    if (await exists(candidate.ffmpeg) && await exists(candidate.ffprobe)) available.push(candidate);
+    const key = `${path.resolve(candidate.ffmpeg)}\0${path.resolve(candidate.ffprobe)}`;
+    if (seen.has(key)) continue;
+    if (await exists(candidate.ffmpeg) && await exists(candidate.ffprobe)) {
+      seen.add(key);
+      available.push(candidate);
+    }
   }
   return available;
 }
 
-export async function resolveComponents(device: 'auto' | 'cuda' | 'cpu' = 'auto'): Promise<ComponentPaths> {
+export async function resolveComponents(device: RequestedDevice = 'auto'): Promise<ComponentPaths> {
   const runtimes = await runtimeCandidates(device);
   const media = (await mediaCandidates())[0] ?? null;
   return {
@@ -251,7 +353,7 @@ export async function resolveComponents(device: 'auto' | 'cuda' | 'cpu' = 'auto'
     tableAnalyzeWeights: process.env.TTCUT_TABLE_ANALYZE_WEIGHTS || resource('resources', 'models', 'table_analyze.pt'),
     ffmpeg: media?.ffmpeg ?? null,
     ffprobe: media?.ffprobe ?? null,
-    mediaEncoder: media?.encoder ?? 'unavailable',
+    mediaEncoder: media && media.encoder !== 'auto' ? media.encoder : 'unavailable',
   };
 }
 
@@ -271,20 +373,48 @@ export async function activateManagedAnalysisRuntime(variant: AnalysisRuntimeVar
 
 export async function validateAnalysisComponent(
   python: string,
-  expectedVariant?: AnalysisRuntimeVariant,
-): Promise<{ version: string; pythonVersion: string; torchVersion: string; acceleration: 'cuda' | 'cpu'; variant: AnalysisRuntimeVariant }> {
+  expectedVariant?: ExpectedRuntimeVariant,
+): Promise<{ version: string; pythonVersion: string; torchVersion: string; acceleration: 'cuda' | 'mps' | 'cpu'; variant: RuntimeLocation }> {
   return validateAnalysisRuntime(python, expectedVariant);
 }
 
+const runtimeProbeScript = String.raw`import json,sys
+value={"python_executable":sys.executable,"python":sys.version.split()[0],"torch":None,"torch_cuda":None,"opencv":None,"numpy":None,"acceleration":None,"cuda_available":None,"mps_available":None,"cuda_smoke":False,"mps_smoke":False,"device_name":None,"device_capability":None,"cuda_arch_list":None,"compiled_arch_list":None}
+try:
+ import cv2,numpy,torch
+ value.update({"torch":torch.__version__,"torch_cuda":torch.version.cuda,"opencv":cv2.__version__,"numpy":numpy.__version__})
+ value["cuda_available"]=torch.cuda.is_available()
+ mps=getattr(getattr(torch,"backends",None),"mps",None)
+ value["mps_available"]=bool(mps and mps.is_built() and mps.is_available())
+ value["compiled_arch_list"]=getattr(torch._C,"_cuda_getArchFlags",lambda:" ")().split() if value["cuda_available"] else []
+ value["cuda_arch_list"]=torch.cuda.get_arch_list() if value["cuda_available"] else []
+ if value["cuda_available"]:
+  value["acceleration"]="cuda";value["device_name"]=torch.cuda.get_device_name(0);value["device_capability"]=list(torch.cuda.get_device_capability(0))
+  try:
+   x=torch.ones((1,3,4,4),device="cuda");w=torch.ones((1,3,3,3),device="cuda");torch.nn.functional.conv2d(x,w);torch.cuda.synchronize();value["cuda_smoke"]=True
+  except Exception as error:value["cuda_smoke_error"]=str(error)
+ elif value["mps_available"]:
+  value["acceleration"]="mps"
+  try:
+   x=torch.ones((1,3,4,4),device="mps");w=torch.ones((1,3,3,3),device="mps");torch.nn.functional.conv2d(x,w)
+   synchronize=getattr(getattr(torch,"mps",None),"synchronize",None)
+   if synchronize: synchronize()
+   value["mps_smoke"]=True
+  except Exception as error:value["mps_smoke_error"]=str(error);value["acceleration"]="cpu"
+ else:value["acceleration"]="cpu"
+except Exception as error:
+ value["diagnostic_error"]=repr(error);print(json.dumps(value),flush=True);raise
+print(json.dumps(value),flush=True)`;
+
 export async function validateAnalysisRuntime(
   python: string,
-  expectedVariant?: AnalysisRuntimeVariant,
-): Promise<{ version: string; pythonVersion: string; torchVersion: string; acceleration: 'cuda' | 'cpu'; variant: AnalysisRuntimeVariant }> {
+  expectedVariant?: ExpectedRuntimeVariant,
+): Promise<{ version: string; pythonVersion: string; torchVersion: string; acceleration: 'cuda' | 'mps' | 'cpu'; variant: RuntimeLocation }> {
   let result: ProcessResult;
   try {
     result = await runProcess(python, [
       '-c',
-      'import json,sys\nvalue={"python_executable":sys.executable,"python":sys.version.split()[0],"torch":None,"torch_cuda":None,"opencv":None,"numpy":None,"acceleration":None,"cuda_available":None,"cuda_smoke":False,"device_name":None,"device_capability":None,"cuda_arch_list":None,"compiled_arch_list":None}\ntry:\n import cv2,numpy,torch\n value.update({"torch":torch.__version__,"torch_cuda":torch.version.cuda,"opencv":cv2.__version__,"numpy":numpy.__version__})\n value["cuda_available"]=torch.cuda.is_available();value["acceleration"]="cuda" if value["cuda_available"] else "cpu";value["compiled_arch_list"]=getattr(torch._C,"_cuda_getArchFlags",lambda:" ")().split();value["cuda_arch_list"]=torch.cuda.get_arch_list()\n if value["cuda_available"]:\n  value["device_name"]=torch.cuda.get_device_name(0);value["device_capability"]=list(torch.cuda.get_device_capability(0))\n  try:\n   x=torch.ones((1,3,4,4),device="cuda");w=torch.ones((1,3,3,3),device="cuda");torch.nn.functional.conv2d(x,w);torch.cuda.synchronize();value["cuda_smoke"]=True\n  except Exception as error:value["cuda_smoke_error"]=str(error)\nexcept Exception as error:\n value["diagnostic_error"]=repr(error);print(json.dumps(value),flush=True);raise\nprint(json.dumps(value),flush=True)',
+      runtimeProbeScript,
     ], {
       timeoutMs: 30_000,
       env: {
@@ -294,7 +424,9 @@ export async function validateAnalysisRuntime(
       },
     });
   } catch (error) {
-    const code = expectedVariant && expectedVariant !== 'cpu'
+    const code = process.platform === 'darwin' && expectedVariant === MACOS_RUNTIME_VARIANT
+      ? 'ANALYSIS_RUNTIME_SELF_TEST_FAILED'
+      : expectedVariant && expectedVariant !== 'cpu'
       ? 'CUDA_RUNTIME_SELF_TEST_FAILED'
       : 'ANALYSIS_RUNTIME_SELF_TEST_FAILED';
     throw new AnalysisRuntimeValidationError(code, diagnosticsFromError(python, error), { cause: error });
@@ -303,10 +435,35 @@ export async function validateAnalysisRuntime(
   try {
     value = parseRuntimeOutput(result.stdout);
   } catch (error) {
-    const code = expectedVariant && expectedVariant !== 'cpu'
+    const code = process.platform === 'darwin' && expectedVariant === MACOS_RUNTIME_VARIANT
+      ? 'ANALYSIS_RUNTIME_SELF_TEST_FAILED'
+      : expectedVariant && expectedVariant !== 'cpu'
       ? 'CUDA_RUNTIME_SELF_TEST_FAILED'
       : 'ANALYSIS_RUNTIME_SELF_TEST_FAILED';
     throw runtimeFailure(code, python, result, {}, error);
+  }
+  const macRuntime = process.platform === 'darwin'
+    && (expectedVariant === undefined || expectedVariant === MACOS_RUNTIME_VARIANT);
+  if (macRuntime) {
+    if (typeof value.python !== 'string' || !/^3\.12\./.test(value.python)
+      || typeof value.torch !== 'string' || !/^2\./.test(value.torch)
+      || typeof value.numpy !== 'string' || !/^2\./.test(value.numpy)
+      || typeof value.opencv !== 'string' || !/^4\./.test(value.opencv)) {
+      throw runtimeFailure('ANALYSIS_RUNTIME_VERSION_MISMATCH', python, result, value);
+    }
+    if (value.acceleration !== 'cpu' && value.acceleration !== 'mps') {
+      throw runtimeFailure('ANALYSIS_RUNTIME_SELF_TEST_FAILED', python, result, value);
+    }
+    if (expectedVariant === MACOS_RUNTIME_VARIANT && value.acceleration === 'mps' && value.mps_smoke !== true) {
+      throw runtimeFailure('MPS_RUNTIME_SELF_TEST_FAILED', python, result, value);
+    }
+    return {
+      version: `Python ${value.python} / PyTorch ${value.torch}`,
+      pythonVersion: String(value.python),
+      torchVersion: String(value.torch),
+      acceleration: value.acceleration,
+      variant: expectedVariant ?? 'external',
+    };
   }
   const acceptedTorchVersions = new Set<string>([
     ...ANALYSIS_RUNTIME_VARIANTS.map((variant) => expectedTorchVersion(variant)),
@@ -318,7 +475,8 @@ export async function validateAnalysisRuntime(
   if (value.acceleration !== 'cuda' && value.acceleration !== 'cpu') throw runtimeFailure('ANALYSIS_RUNTIME_SELF_TEST_FAILED', python, result, value);
   const inferredVariant = ANALYSIS_RUNTIME_VARIANTS.find((variant) => value.torch === expectedTorchVersion(variant));
   if (!inferredVariant) throw runtimeFailure('ANALYSIS_RUNTIME_VERSION_MISMATCH', python, result, value);
-  if (expectedVariant && value.torch !== expectedTorchVersion(expectedVariant)) throw runtimeFailure('ANALYSIS_RUNTIME_VARIANT_MISMATCH', python, result, value);
+  if (expectedVariant && isAnalysisRuntimeVariant(expectedVariant)
+    && value.torch !== expectedTorchVersion(expectedVariant)) throw runtimeFailure('ANALYSIS_RUNTIME_VARIANT_MISMATCH', python, result, value);
   if (expectedVariant === 'cpu' && (value.torch_cuda !== null || value.acceleration !== 'cpu')) throw runtimeFailure('ANALYSIS_RUNTIME_VARIANT_MISMATCH', python, result, value);
   if (expectedVariant && expectedVariant !== 'cpu') {
     const expectedCuda = expectedVariant === 'cu132' ? '13.2' : '12.6';
@@ -338,24 +496,27 @@ export async function validateAnalysisRuntime(
   };
 }
 
-export async function resolveUsableAnalysisComponents(device: 'auto' | 'cuda' | 'cpu'): Promise<ComponentPaths> {
+export async function resolveUsableAnalysisComponents(device: RequestedDevice): Promise<ComponentPaths> {
   const base = await resolveComponents(device);
   const candidates = await runtimeCandidates(device);
   if (!candidates.length) throw new Error('RUNTIME_MISSING');
   let lastError: unknown = null;
   for (const candidate of candidates) {
     try {
-      const expected = isAnalysisRuntimeVariant(candidate.variant) ? candidate.variant : undefined;
+      const expected = isAnalysisRuntimeVariant(candidate.variant) || candidate.variant === MACOS_RUNTIME_VARIANT
+        ? candidate.variant
+        : undefined;
       const validation = await validateAnalysisComponent(candidate.python, expected);
       if (device === 'cuda' && validation.acceleration !== 'cuda') throw new Error('DEVICE_UNAVAILABLE');
-      if (device === 'cpu' && validation.acceleration !== 'cpu') throw new Error('DEVICE_UNAVAILABLE');
+      if (device === 'mps' && validation.acceleration !== 'mps') throw new Error('DEVICE_UNAVAILABLE');
+      if (device === 'cpu' && validation.acceleration !== 'cpu' && process.platform !== 'darwin') throw new Error('DEVICE_UNAVAILABLE');
       if (isAnalysisRuntimeVariant(candidate.variant)) await activateManagedAnalysisRuntime(candidate.variant);
       return { ...base, python: candidate.python, runtimeVariant: candidate.variant };
     } catch (error) {
       lastError = error;
     }
   }
-  if (device === 'cuda') throw new Error('DEVICE_UNAVAILABLE', { cause: lastError ?? undefined });
+  if (device === 'cuda' || device === 'mps') throw new Error('DEVICE_UNAVAILABLE', { cause: lastError ?? undefined });
   throw lastError instanceof Error ? lastError : new Error('ANALYSIS_RUNTIME_SELF_TEST_FAILED');
 }
 
@@ -366,10 +527,8 @@ function escapeRegExp(value: string): string {
 export async function validateMediaComponent(
   ffmpeg: string,
   ffprobe: string,
-  encoder: MediaEncoder = 'libopenh264',
+  encoder: MediaEncoder | 'auto' = 'libopenh264',
 ): Promise<{ version: string; encoder: MediaEncoder }> {
-  const catalog = await loadComponentCatalog();
-  const asset = encoder === 'libx264' ? catalog.ffmpeg_x264 : catalog.ffmpeg;
   const [version, probeVersion, build, encoders] = await Promise.all([
     runProcess(ffmpeg, ['-version'], { timeoutMs: 10_000 }),
     runProcess(ffprobe, ['-version'], { timeoutMs: 10_000 }),
@@ -378,6 +537,20 @@ export async function validateMediaComponent(
   ]);
   const firstLine = version.stdout.split(/\r?\n/)[0] ?? '';
   const probeFirstLine = probeVersion.stdout.split(/\r?\n/)[0] ?? '';
+  if (process.platform === 'darwin' || encoder === 'auto') {
+    const hasX264 = /\blibx264\b/.test(encoders.stdout);
+    const hasOpenH264 = /\blibopenh264\b/.test(encoders.stdout);
+    const selected = encoder === 'auto'
+      ? (hasX264 ? 'libx264' : hasOpenH264 ? 'libopenh264' : null)
+      : encoder;
+    if (!selected || (selected === 'libx264' && !hasX264) || (selected === 'libopenh264' && !hasOpenH264)) {
+      throw new Error('MEDIA_RUNTIME_ENCODER_MISSING:h264');
+    }
+    if (!/\baac\b/.test(encoders.stdout)) throw new Error('MEDIA_RUNTIME_ENCODER_MISSING:aac');
+    return { version: firstLine.replace(/^ffmpeg version\s+/, ''), encoder: selected };
+  }
+  const catalog = await loadComponentCatalog();
+  const asset = encoder === 'libx264' ? catalog.ffmpeg_x264 : catalog.ffmpeg;
   if (!firstLine.includes(asset.version_line) || !probeFirstLine.includes(asset.version_line)) {
     throw new Error('MEDIA_RUNTIME_VERSION_MISMATCH');
   }
@@ -407,8 +580,8 @@ export async function resolveUsableMediaComponents(): Promise<Pick<ComponentPath
   let lastError: unknown = null;
   for (const candidate of await mediaCandidates()) {
     try {
-      await validateMediaComponent(candidate.ffmpeg, candidate.ffprobe, candidate.encoder);
-      return { ffmpeg: candidate.ffmpeg, ffprobe: candidate.ffprobe, mediaEncoder: candidate.encoder };
+      const validation = await validateMediaComponent(candidate.ffmpeg, candidate.ffprobe, candidate.encoder);
+      return { ffmpeg: candidate.ffmpeg, ffprobe: candidate.ffprobe, mediaEncoder: validation.encoder };
     } catch (error) {
       lastError = error;
     }
@@ -419,13 +592,15 @@ export async function resolveUsableMediaComponents(): Promise<Pick<ComponentPath
 
 export async function inspectComponentPaths(paths: ComponentPaths, x264Available = false): Promise<ComponentStatus> {
   let analysisVersion: string | null = null;
-  let acceleration: 'cuda' | 'cpu' | 'unavailable' = 'unavailable';
+  let acceleration: 'cuda' | 'mps' | 'cpu' | 'unavailable' = 'unavailable';
   let analysisDetail: string | null = null;
   const modelsAvailable = await exists(paths.blurballWeights)
     && await exists(paths.tableAnalyzeWeights);
   if (paths.python && modelsAvailable) {
     try {
-      const expected = paths.runtimeVariant && isAnalysisRuntimeVariant(paths.runtimeVariant) ? paths.runtimeVariant : undefined;
+      const expected = paths.runtimeVariant && (
+        isAnalysisRuntimeVariant(paths.runtimeVariant) || paths.runtimeVariant === MACOS_RUNTIME_VARIANT
+      ) ? paths.runtimeVariant : undefined;
       const result = await validateAnalysisComponent(paths.python, expected);
       analysisVersion = `${result.version} (${result.variant})`;
       acceleration = result.acceleration;
@@ -443,7 +618,7 @@ export async function inspectComponentPaths(paths: ComponentPaths, x264Available
       mediaVersion = (await validateMediaComponent(
         paths.ffmpeg,
         paths.ffprobe,
-        paths.mediaEncoder === 'libx264' ? 'libx264' : 'libopenh264',
+        paths.mediaEncoder === 'unavailable' ? 'auto' : paths.mediaEncoder,
       )).version;
     } catch (error) {
       mediaDetail = error instanceof Error ? error.message : String(error);
@@ -476,8 +651,10 @@ export async function inspectComponents(): Promise<ComponentStatus> {
   const paths = usableMedia ? { ...raw, ...usableMedia } : raw;
   const catalog = await loadComponentCatalog();
   const x264Root = path.join(managedComponentsRoot(), catalog.ffmpeg_x264.install_directory, 'bin');
-  const x264Ffmpeg = path.join(x264Root, 'ffmpeg.exe');
-  const x264Ffprobe = path.join(x264Root, 'ffprobe.exe');
+  const x264Binary = process.platform === 'darwin' ? 'ffmpeg' : 'ffmpeg.exe';
+  const x264ProbeBinary = process.platform === 'darwin' ? 'ffprobe' : 'ffprobe.exe';
+  const x264Ffmpeg = path.join(x264Root, x264Binary);
+  const x264Ffprobe = path.join(x264Root, x264ProbeBinary);
   const x264Available = await validateMediaComponent(x264Ffmpeg, x264Ffprobe, 'libx264')
     .then(() => true)
     .catch(() => false);

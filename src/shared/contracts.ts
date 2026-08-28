@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const DEVICE_VALUES = ['auto', 'cuda', 'cpu'] as const;
+export const DEVICE_VALUES = ['auto', 'cuda', 'mps', 'cpu'] as const;
 export const PRE_ROLL_VALUES = [1.5, 2.5, 5] as const;
 export const POST_ROLL_VALUES = [0.5, 1, 2, 4] as const;
 export const HIGHLIGHT_VALUES = [3, 5, 7] as const;
@@ -81,7 +81,7 @@ export const tableAnalysisSchema = z.object({
     filename: z.literal('table_analyze.pt'),
     checkpoint_identifier: z.string().min(1),
   }).strict(),
-  device: z.enum(['cpu', 'cuda']),
+  device: z.enum(['cpu', 'cuda', 'mps']),
   model_load_seconds: finiteNumber.nonnegative(),
   video_info: z.object({
     width: z.number().int().positive(),
@@ -422,7 +422,7 @@ export const componentStatusSchema = z.object({
     available: z.boolean(),
     version: z.string().nullable(),
     path: z.string().nullable(),
-    acceleration: z.enum(['cuda', 'cpu', 'unavailable']),
+    acceleration: z.enum(['cuda', 'mps', 'cpu', 'unavailable']),
     detail: z.string().nullable(),
   }).strict(),
   media: z.object({
@@ -452,7 +452,7 @@ export const componentSetupInfoSchema = z.object({
     filename: z.string().endsWith('.zip'),
     download_size_bytes: z.number().int().positive(),
     license_url: z.string().url(),
-  }).strict(),
+  }).strict().nullable(),
 }).strict();
 
 export const platformCompatibilitySchema = z.object({

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
 import {
   access,
@@ -26,6 +26,7 @@ import {
   activateManagedAnalysisRuntime,
   formatAnalysisRuntimeDiagnostics,
   resolveUsableAnalysisComponents,
+  resolveUsableMediaComponents,
   validateAnalysisRuntime,
   validateMediaComponent,
   validateX264EightKCapability,
@@ -37,6 +38,8 @@ import {
   ANALYSIS_RUNTIME_VARIANTS,
   analysisRuntimeDirectory,
   cudaVariantForComputeCapability,
+  MACOS_RUNTIME_DIRECTORY,
+  MACOS_RUNTIME_VARIANT,
   type AnalysisRuntimeVariant,
   type CudaRuntimeVariant,
 } from './runtime-layout';
@@ -68,6 +71,43 @@ async function exists(value: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+function packagedResource(...parts: string[]): string {
+  return path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(), ...parts);
+}
+
+function executableOnPath(name: string): string | null {
+  const result = spawnSync('which', [name], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  if (result.status !== 0) return null;
+  const value = result.stdout.trim();
+  return value || null;
+}
+
+async function findMacPython(): Promise<string> {
+  const home = app.getPath('home');
+  const candidates = [
+    process.env.TTCUT_PYTHON,
+    path.join(home, 'Library', 'Python', '3.12', 'bin', 'python3'),
+    path.join(home, '.pyenv', 'shims', 'python3.12'),
+    '/opt/homebrew/bin/python3.12',
+    '/usr/local/bin/python3.12',
+    '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3',
+    executableOnPath('python3.12'),
+  ].filter((value): value is string => Boolean(value));
+  for (const candidate of [...new Set(candidates)]) {
+    try {
+      const result = await runProcess(candidate, ['-c', 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")'], { timeoutMs: 15_000 });
+      if (result.stdout.trim() === '3.12') return candidate;
+    } catch {
+      // Continue through the known Python 3.12 locations.
+    }
+  }
+  throw new Error('MACOS_PYTHON_MISSING');
+}
+
+function macRuntimeRoot(root: string): string {
+  return path.join(root, ...MACOS_RUNTIME_DIRECTORY.split('/'));
 }
 
 const TRANSIENT_RENAME_ERRORS = new Set(['EACCES', 'EBUSY', 'EPERM']);
@@ -138,7 +178,7 @@ function setupErrorCode(error: unknown): string {
 function setupErrorLog(error: unknown): string {
   const primary = error instanceof Error ? error.stack ?? error.message : String(error);
   const diagnostics = formatAnalysisRuntimeDiagnostics(error);
-  return diagnostics ? `${primary}; CUDA runtime diagnostics: ${diagnostics}` : primary;
+  return diagnostics ? `${primary}; analysis runtime diagnostics: ${diagnostics}` : primary;
 }
 
 async function getDownloadResponse(
@@ -465,6 +505,77 @@ async function installOnlineAnalysisRuntime(
   }, null, 2), 'utf8');
 }
 
+async function installMacAnalysisRuntime(
+  window: BrowserWindow,
+  taskId: string,
+  signal: AbortSignal,
+): Promise<void> {
+  const root = managedComponentsRoot();
+  const target = macRuntimeRoot(root);
+  const staging = path.join(root, '.staging', `${taskId}-macos-runtime`);
+  const backup = path.join(root, '.backup', `${taskId}-macos-runtime`);
+  const python = await findMacPython();
+  const requirements = packagedResource('worker', 'requirements-macos.txt');
+  if (!await exists(requirements)) throw new Error('MACOS_REQUIREMENTS_MISSING');
+
+  await mkdir(path.dirname(target), { recursive: true });
+  await rm(staging, { recursive: true, force: true });
+  await rm(backup, { recursive: true, force: true });
+  try {
+    sendProgress(window, taskId, 'download', 8, 0, 1);
+    await runProcess(python, ['-m', 'venv', staging], { signal, timeoutMs: 120_000 });
+    const runtimePython = path.join(staging, 'bin', 'python3');
+    sendProgress(window, taskId, 'download', 18, 1, 1);
+    await runProcess(runtimePython, [
+      '-m', 'pip', 'install', '--disable-pip-version-check', '--no-cache-dir', '--upgrade', '-r', requirements,
+    ], { signal, timeoutMs: 1_800_000 });
+    sendProgress(window, taskId, 'self_test', 88);
+    await validateAnalysisRuntime(runtimePython, MACOS_RUNTIME_VARIANT);
+    if (signal.aborted) throw Object.assign(new Error('SETUP_CANCELLED'), { name: 'AbortError' });
+
+    if (await exists(target)) await renameWithRetry(target, backup);
+    try {
+      await renameWithRetry(staging, target);
+    } catch (error) {
+      if (await exists(backup)) await renameWithRetry(backup, target).catch(() => undefined);
+      throw error;
+    }
+    await rm(backup, { recursive: true, force: true });
+    await mkdir(path.join(root, '.manifests'), { recursive: true });
+    await writeFile(path.join(root, '.manifests', 'analysis-macos.json'), JSON.stringify({
+      schema_version: 1,
+      installed_at: new Date().toISOString(),
+      platform: 'darwin',
+      runtime_directory: MACOS_RUNTIME_DIRECTORY,
+      python: path.join(target, 'bin', 'python3'),
+      requirements,
+    }, null, 2), 'utf8');
+    sendProgress(window, taskId, 'install', 96);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+    await rm(backup, { recursive: true, force: true });
+  }
+}
+
+async function installMacMediaComponent(
+  window: BrowserWindow,
+  taskId: string,
+  signal: AbortSignal,
+): Promise<void> {
+  const existing = await resolveUsableMediaComponents().catch(() => null);
+  if (existing) {
+    sendProgress(window, taskId, 'complete', 99);
+    return;
+  }
+  const brew = executableOnPath('brew');
+  if (!brew) throw new Error('MACOS_HOMEBREW_MISSING');
+  sendProgress(window, taskId, 'download', 10, 0, 1);
+  await runProcess(brew, ['install', 'ffmpeg'], { signal, timeoutMs: 900_000 });
+  sendProgress(window, taskId, 'self_test', 88);
+  await resolveUsableMediaComponents();
+  sendProgress(window, taskId, 'complete', 99);
+}
+
 type SetupTaskResult = {
   imported: Array<'analysis' | 'media'>;
   pendingImports: PendingComponentImport[];
@@ -505,6 +616,20 @@ function runSetupTask(
 
 export async function startAnalysisComponentInstall(window: BrowserWindow, consent: unknown): Promise<string> {
   if (consent !== true) throw new Error('COMPONENT_CONSENT_REQUIRED');
+  if (process.platform === 'darwin') {
+    const taskId = randomUUID();
+    return runSetupTask(window, taskId, async (signal) => {
+      const existing = await resolveUsableAnalysisComponents('auto').catch(() => null);
+      if (existing?.python && existing.blurballWeights && existing.tableAnalyzeWeights
+        && await exists(existing.blurballWeights) && await exists(existing.tableAnalyzeWeights)) {
+        sendProgress(window, taskId, 'complete', 99);
+        return { imported: ['analysis'], pendingImports: [] };
+      }
+      await installMacAnalysisRuntime(window, taskId, signal);
+      sendProgress(window, taskId, 'complete', 99);
+      return { imported: ['analysis'], pendingImports: [] };
+    });
+  }
   const catalog = await loadComponentCatalog();
   if (process.platform !== 'win32') throw new Error('COMPONENT_PLATFORM_UNSUPPORTED');
   if (catalog.analysis_runtime.assets.length !== ANALYSIS_RUNTIME_VARIANTS.length) throw new Error('ANALYSIS_RUNTIME_CATALOG_INCOMPLETE');
@@ -536,6 +661,13 @@ export async function startAnalysisComponentInstall(window: BrowserWindow, conse
 
 export async function startMediaComponentInstall(window: BrowserWindow, consent: unknown): Promise<string> {
   if (consent !== true) throw new Error('COMPONENT_CONSENT_REQUIRED');
+  if (process.platform === 'darwin') {
+    const taskId = randomUUID();
+    return runSetupTask(window, taskId, async (signal) => {
+      await installMacMediaComponent(window, taskId, signal);
+      return { imported: ['media'], pendingImports: [] };
+    });
+  }
   const catalog = await loadComponentCatalog();
   if (process.platform !== 'win32') throw new Error('COMPONENT_PLATFORM_UNSUPPORTED');
   const taskId = randomUUID();

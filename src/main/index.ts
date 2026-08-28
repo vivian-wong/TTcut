@@ -176,7 +176,7 @@ function registerIpc(): void {
     }
     if (typeof record.videoPath !== 'string') throw new Error('INVALID_REQUEST');
     const device = record.device;
-    if (device !== 'auto' && device !== 'cuda' && device !== 'cpu') throw new Error('INVALID_REQUEST');
+    if (device !== 'auto' && device !== 'cuda' && device !== 'mps' && device !== 'cpu') throw new Error('INVALID_REQUEST');
     return startAutoCalibration(currentWindow(), { videoPath: record.videoPath, device });
   });
   ipcMain.handle(IPC.analysisStart, async (_event, value: unknown) => {
@@ -184,7 +184,7 @@ function registerIpc(): void {
     const record = value as Record<string, unknown>;
     if (typeof record.videoPath !== 'string') throw new Error('INVALID_REQUEST');
     const device = record.device;
-    if (device !== 'auto' && device !== 'cuda' && device !== 'cpu') throw new Error('INVALID_REQUEST');
+    if (device !== 'auto' && device !== 'cuda' && device !== 'mps' && device !== 'cpu') throw new Error('INVALID_REQUEST');
     const historyVisibility = record.historyVisibility;
     if (historyVisibility !== 'visible' && historyVisibility !== 'deferred') throw new Error('INVALID_REQUEST');
     const analysisMode = record.analysisMode;

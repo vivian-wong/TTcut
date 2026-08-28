@@ -21,7 +21,7 @@ export class AppUpdater {
   private timer: NodeJS.Timeout | null = null;
   private pendingVersion: string | null = null;
   private state: UpdateState = {
-    status: process.platform === 'win32' && app.isPackaged ? 'idle' : 'unsupported',
+    status: (process.platform === 'win32' || process.platform === 'darwin') && app.isPackaged ? 'idle' : 'unsupported',
     version: null,
     message: null,
   };
@@ -46,8 +46,8 @@ export class AppUpdater {
   }
 
   private supported(): boolean {
-    return process.platform === 'win32'
-      && process.arch === 'x64'
+    return (process.platform === 'win32' || process.platform === 'darwin')
+      && (process.arch === 'x64' || process.arch === 'arm64')
       && app.isPackaged
       && existsSync(path.join(process.resourcesPath, 'app-update.yml'));
   }
@@ -71,8 +71,10 @@ export class AppUpdater {
     autoUpdater.autoDownload = true;
     autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.allowPrerelease = app.getVersion().includes('-');
-    const nsisUpdater = autoUpdater as NsisUpdater;
-    nsisUpdater.verifyUpdateCodeSignature = createUpdateCodeSignatureVerifier(() => this.pendingVersion);
+    if (process.platform === 'win32') {
+      const nsisUpdater = autoUpdater as NsisUpdater;
+      nsisUpdater.verifyUpdateCodeSignature = createUpdateCodeSignatureVerifier(() => this.pendingVersion);
+    }
     this.timer = setTimeout(() => void this.check(), 10_000);
     this.timer.unref?.();
   }

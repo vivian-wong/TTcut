@@ -216,6 +216,7 @@ def _load_model(weight_path: str | Path, requested_device: str):
     path = Path(weight_path).expanduser()
     if not path.is_file():
         raise TableModelResourceError(f"Bundled table analysis model is missing: {path}")
+    device = None
     try:
         checkpoint = torch.load(str(path), map_location="cpu", weights_only=True)
         state = checkpoint.get("model_state_dict")
@@ -230,6 +231,13 @@ def _load_model(weight_path: str | Path, requested_device: str):
         raise
     except torch.cuda.OutOfMemoryError as exc:
         raise DeviceError("CUDA ran out of memory while loading the table analysis model.") from exc
+    except RuntimeError as exc:
+        if device is not None and "out of memory" in str(exc).lower() and device.type == "mps":
+            empty_cache = getattr(getattr(torch, "mps", None), "empty_cache", None)
+            if empty_cache:
+                empty_cache()
+            raise DeviceError("Apple MPS ran out of memory while loading the table analysis model.") from exc
+        raise TableModelResourceError(f"Bundled table analysis model is invalid: {path}") from exc
     except Exception as exc:
         raise TableModelResourceError(f"Bundled table analysis model is invalid: {path}") from exc
 
@@ -281,6 +289,13 @@ def _predict_samples(model, device, samples, width: int, height: int, progress_c
                 points, activations, valid = _extract_raw_keypoints(heatmaps, width, height)
         except torch.cuda.OutOfMemoryError as exc:
             raise DeviceError("CUDA ran out of memory during automatic table calibration.") from exc
+        except RuntimeError as exc:
+            if "out of memory" in str(exc).lower() and device.type == "mps":
+                empty_cache = getattr(getattr(torch, "mps", None), "empty_cache", None)
+                if empty_cache:
+                    empty_cache()
+                raise DeviceError("Apple MPS ran out of memory during automatic table calibration.") from exc
+            raise
         predictions.append({
             "label": label,
             "frame_index": frame_index,

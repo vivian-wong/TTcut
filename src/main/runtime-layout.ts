@@ -5,6 +5,10 @@ export const ANALYSIS_RUNTIME_ID = `${ANALYSIS_PYTHON_VERSION}-${ANALYSIS_TORCH_
 export const ANALYSIS_RUNTIME_VARIANTS = ['cpu', 'cu126', 'cu132'] as const;
 export type AnalysisRuntimeVariant = typeof ANALYSIS_RUNTIME_VARIANTS[number];
 export type CudaRuntimeVariant = Exclude<AnalysisRuntimeVariant, 'cpu'>;
+// macOS uses a relocatable virtual environment built from the user's Python
+// 3.12 installation rather than the Windows-only embedded Python archives.
+export const MACOS_RUNTIME_VARIANT = 'macos' as const;
+export const MACOS_RUNTIME_DIRECTORY = `analysis-runtime/${ANALYSIS_RUNTIME_ID}/${MACOS_RUNTIME_VARIANT}` as const;
 
 export function isAnalysisRuntimeVariant(value: string): value is AnalysisRuntimeVariant {
   return (ANALYSIS_RUNTIME_VARIANTS as readonly string[]).includes(value);
@@ -33,6 +37,10 @@ export function analysisRuntimeDirectory(variant: AnalysisRuntimeVariant): strin
 
 export function analysisRuntimePython(variant: AnalysisRuntimeVariant): string {
   return `${analysisRuntimeDirectory(variant)}/python.exe`;
+}
+
+export function macosRuntimePython(): string {
+  return `${MACOS_RUNTIME_DIRECTORY}/bin/python3`;
 }
 
 export function expectedTorchVersion(variant: AnalysisRuntimeVariant): string {

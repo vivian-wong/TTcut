@@ -47,15 +47,27 @@ describe('production component catalog', () => {
     });
 
     const setup = await componentSetupInfo();
-    expect(setup.analysis_offer?.available_for_download).toBe(process.platform === 'win32');
-    expect(setup.analysis_offer?.download_size_bytes).toBe(3_036_316_594);
-    expect(setup.media_offer?.download_size_bytes).toBe(70_511_588);
+    if (process.platform === 'darwin') {
+      expect(setup.analysis_offer).toMatchObject({
+        available_for_download: true,
+        download_size_bytes: 1_500_000_000,
+      });
+      expect(setup.media_offer).toMatchObject({
+        available_for_download: true,
+        download_size_bytes: 100_000_000,
+      });
+      expect(setup.x264_manual_offer).toBeNull();
+    } else {
+      expect(setup.analysis_offer?.available_for_download).toBe(process.platform === 'win32');
+      expect(setup.analysis_offer?.download_size_bytes).toBe(3_036_316_594);
+      expect(setup.media_offer?.download_size_bytes).toBe(70_511_588);
+    }
     expect(setup).not.toHaveProperty('dual_ball_models_offer');
-    expect(setup.x264_manual_offer).toMatchObject({
-      id: 'media-x264',
-      filename: 'ffmpeg-N-125716-g1b1f602699-win64-gpl.zip',
-      download_size_bytes: 168_733_210,
-    });
+    if (process.platform !== 'darwin') expect(setup.x264_manual_offer).toMatchObject({
+        id: 'media-x264',
+        filename: 'ffmpeg-N-125716-g1b1f602699-win64-gpl.zip',
+        download_size_bytes: 168_733_210,
+      });
     expect(setup).not.toHaveProperty('offline_import_available');
   });
 

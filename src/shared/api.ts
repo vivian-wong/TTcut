@@ -88,12 +88,12 @@ export interface TTcutApi {
   probeVideo(path: string): Promise<VideoMetadata>;
   startAutoCalibration(input: {
     videoPath: string;
-    device: 'auto' | 'cuda' | 'cpu';
+    device: 'auto' | 'cuda' | 'mps' | 'cpu';
   }): Promise<string>;
   startAnalysis(input: {
     videoPath: string;
     calibrationChoice: CalibrationChoice;
-    device: 'auto' | 'cuda' | 'cpu';
+    device: 'auto' | 'cuda' | 'mps' | 'cpu';
     historyVisibility: 'visible' | 'deferred';
     analysisMode: BlurBallAnalysisMode;
     blurballConfidenceThreshold: number;

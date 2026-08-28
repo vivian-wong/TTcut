@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mock = vi.hoisted(() => ({
   app: {
     isPackaged: false,
-    getPath: () => 'C:\\Users\\tester\\AppData\\Roaming\\TTcut',
+    getPath: (): string => 'C:\\Users\\tester\\AppData\\Roaming\\TTcut',
   },
   spawnSync: vi.fn(),
 }));
@@ -39,7 +39,7 @@ describe('installation layout', () => {
     await rm(resourcesPath, { recursive: true, force: true });
   });
 
-  it('separates replaceable app files from managed components', () => {
+  it.skipIf(process.platform !== 'win32')('separates replaceable app files from managed components', () => {
     expect(layoutFromRoot('D:\\TTcut', 'C:\\Users\\tester\\AppData\\Roaming\\TTcut')).toEqual({
       root: 'D:\\TTcut',
       appRoot: 'D:\\TTcut\\app',
@@ -48,10 +48,28 @@ describe('installation layout', () => {
     });
   });
 
-  it('uses a user-data-scoped development layout', () => {
+  it.skipIf(process.platform !== 'win32')('uses a user-data-scoped development layout', () => {
     expect(resolveInstallationLayout().componentRoot).toBe(
       'C:\\Users\\tester\\AppData\\Roaming\\TTcut\\development-installation\\data\\components',
     );
+  });
+
+  it.skipIf(process.platform !== 'darwin')('uses a user-data-scoped development layout on macOS', () => {
+    mock.app.getPath = () => '/Users/tester/Library/Application Support/TTcut';
+    expect(resolveInstallationLayout().componentRoot).toBe(
+      '/Users/tester/Library/Application Support/TTcut/development-installation/data/components',
+    );
+  });
+
+  it.skipIf(process.platform !== 'darwin')('keeps packaged macOS components outside the app bundle', () => {
+    mock.app.isPackaged = true;
+    mock.app.getPath = () => '/Users/tester/Library/Application Support/TTcut';
+    expect(resolveInstallationLayout()).toEqual({
+      root: '/Users/tester/Library/Application Support/TTcut/installation',
+      appRoot: '/Users/tester/Library/Application Support/TTcut/installation/app',
+      componentRoot: '/Users/tester/Library/Application Support/TTcut/installation/data/components',
+      userDataRoot: '/Users/tester/Library/Application Support/TTcut',
+    });
   });
 
   it('parses Unicode registry install roots', () => {
@@ -61,7 +79,7 @@ describe('installation layout', () => {
     ].join('\r\n');
     expect(parseRegistryString(output, 'InstallRoot')).toBe('D:\\软件\\TTcut');
   });
-  it('lets a local package reuse the registered installation Component Store', () => {
+  it.skipIf(process.platform !== 'win32')('lets a local package reuse the registered installation Component Store', () => {
     mock.app.isPackaged = true;
     mock.spawnSync.mockReturnValue({ status: 0, stdout: 'E:\\TTcut\r\n' });
     Object.defineProperty(process, 'execPath', {
@@ -72,7 +90,7 @@ describe('installation layout', () => {
     expect(resolveInstallationLayout().componentRoot).toBe('E:\\TTcut\\data\\components');
   });
 
-  it('recognizes Forge unpacked output even after local NSIS preparation adds update configuration', async () => {
+  it.skipIf(process.platform !== 'win32')('recognizes Forge unpacked output even after local NSIS preparation adds update configuration', async () => {
     mock.app.isPackaged = true;
     mock.spawnSync.mockReturnValue({ status: 0, stdout: 'E:\\TTcut\r\n' });
     Object.defineProperty(process, 'execPath', {
@@ -85,7 +103,7 @@ describe('installation layout', () => {
     expect(resolveInstallationLayout().componentRoot).toBe('E:\\TTcut\\data\\components');
   });
 
-  it('rejects a registered root mismatch for an installed package with update configuration', async () => {
+  it.skipIf(process.platform !== 'win32')('rejects a registered root mismatch for an installed package with update configuration', async () => {
     mock.app.isPackaged = true;
     mock.spawnSync.mockReturnValue({ status: 0, stdout: 'E:\\TTcut\r\n' });
     Object.defineProperty(process, 'execPath', {

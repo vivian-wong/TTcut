@@ -32,7 +32,7 @@ vi.mock('../src/main/processes', () => ({
       };
     }
     return {
-      stdout: x264 ? 'libx264 aac' : 'libopenh264 aac',
+      stdout: x264 && mediaMock.x264Valid ? 'libx264 aac' : 'libopenh264 aac',
       stderr: '',
       code: 0,
     };
@@ -52,8 +52,9 @@ beforeAll(async () => {
   for (const installDirectory of ['ffmpeg-x264-N-125716-g1b1f602699', 'ffmpeg-8.1']) {
     const bin = path.join(root, installDirectory, 'bin');
     await mkdir(bin, { recursive: true });
-    await writeFile(path.join(bin, 'ffmpeg.exe'), 'test');
-    await writeFile(path.join(bin, 'ffprobe.exe'), 'test');
+    const executable = process.platform === 'darwin' ? '' : '.exe';
+    await writeFile(path.join(bin, `ffmpeg${executable}`), 'test');
+    await writeFile(path.join(bin, `ffprobe${executable}`), 'test');
   }
 });
 

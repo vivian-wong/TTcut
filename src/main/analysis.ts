@@ -166,7 +166,7 @@ export async function startAnalysis(
   value: {
     videoPath: string;
     calibrationChoice: CalibrationChoice;
-    device: 'auto' | 'cuda' | 'cpu';
+    device: 'auto' | 'cuda' | 'mps' | 'cpu';
     historyVisibility: 'visible' | 'deferred';
     analysisMode: BlurBallAnalysisMode;
     blurballConfidenceThreshold: number;

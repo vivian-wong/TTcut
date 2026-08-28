@@ -71,6 +71,30 @@ describe('analysis runtime validation', () => {
     });
   });
 
+  it.skipIf(process.platform !== 'darwin')('accepts the macOS runtime with CPU or Apple GPU acceleration', async () => {
+    processMock.value = {
+      python_executable: '/usr/local/bin/python3.12',
+      python: '3.12.13',
+      torch: '2.12.1',
+      torch_cuda: null,
+      opencv: '4.13.0',
+      numpy: '2.5.1',
+      acceleration: 'mps',
+      cuda_available: false,
+      mps_available: true,
+      mps_smoke: true,
+      cuda_arch_list: [],
+      compiled_arch_list: [],
+    };
+
+    await expect(validateAnalysisRuntime('python3.12', 'macos')).resolves.toMatchObject({
+      pythonVersion: '3.12.13',
+      torchVersion: '2.12.1',
+      acceleration: 'mps',
+      variant: 'macos',
+    });
+  });
+
   it('still rejects cu126 when the real CUDA smoke test fails', async () => {
     processMock.value = {
       ...processMock.value,
@@ -97,7 +121,7 @@ describe('analysis runtime validation', () => {
     });
     const formatted = formatAnalysisRuntimeDiagnostics(error);
     for (const field of [
-      'python.exe path=',
+      'python path=',
       'torch.__version__=',
       'torch.version.cuda=',
       'torch.cuda.is_available()=',

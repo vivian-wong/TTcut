@@ -19,6 +19,14 @@ describe('system shutdown', () => {
     expect(run).toHaveBeenCalledWith('shutdown.exe', ['/s', '/t', '0']);
   });
 
+  it('invokes the native macOS shutdown command after active work finishes', async () => {
+    const run = vi.fn().mockResolvedValue(undefined);
+
+    await requestSystemShutdown({ platform: 'darwin', run });
+
+    expect(run).toHaveBeenCalledWith('osascript', ['-e', 'tell application "System Events" to shut down']);
+  });
+
   it('rejects unsupported platforms without invoking a command', async () => {
     const run = vi.fn();
     await expect(requestSystemShutdown({ platform: 'linux', run }))

@@ -26,12 +26,16 @@ export async function requestSystemShutdown({
   wait: waitFor = wait,
   run = runShutdown,
 }: ShutdownDependencies = {}): Promise<void> {
-  if (platform !== 'win32') throw new Error('SYSTEM_SHUTDOWN_UNSUPPORTED');
+  if (platform !== 'win32' && platform !== 'darwin') throw new Error('SYSTEM_SHUTDOWN_UNSUPPORTED');
 
   for (let attempt = 0; attempt < 200 && isBusy(); attempt += 1) {
     await waitFor(50);
   }
   if (isBusy()) throw new Error('TASK_BUSY');
 
-  await run('shutdown.exe', ['/s', '/t', '0']);
+  if (platform === 'darwin') {
+    await run('osascript', ['-e', 'tell application "System Events" to shut down']);
+  } else {
+    await run('shutdown.exe', ['/s', '/t', '0']);
+  }
 }

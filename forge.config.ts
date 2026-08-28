@@ -1,95 +1,46 @@
 import type { ForgeConfig } from '@electron-forge/shared-types';
-import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { VitePlugin } from '@electron-forge/plugin-vite';
 import { FusesPlugin } from '@electron-forge/plugin-fuses';
+import { MakerDMG } from '@electron-forge/maker-dmg';
+import { MakerZIP } from '@electron-forge/maker-zip';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
-import type { SignToolOptions as EsmSignToolOptions } from '@electron/windows-sign/dist/esm/types';
-
-const publicReleaseCandidate = process.env.TTCUT_PUBLIC_RC === '1';
-const officialRelease = process.env.TTCUT_OFFICIAL_RELEASE === '1';
-const releaseSigningRequired = publicReleaseCandidate || officialRelease;
 
 function ignoreUnbuiltSource(file: string): boolean {
   if (!file) return false;
   return !file.startsWith('/.vite');
 }
 
-const publisherName = process.env.TTCUT_PUBLISHER_NAME?.trim() || 'weiye';
-const certificateFile = process.env.WINDOWS_CERTIFICATE_FILE?.trim();
-const certificatePassword = process.env.WINDOWS_CERTIFICATE_PASSWORD;
-const certificateThumbprint = process.env.WINDOWS_CERTIFICATE_THUMBPRINT?.replace(/\s+/g, '').toUpperCase();
-const signToolPath = process.env.WINDOWS_SIGNTOOL_PATH?.trim();
-const customSigningParams = process.env.WINDOWS_SIGN_WITH_PARAMS?.trim();
-const customSigning = Boolean(customSigningParams || signToolPath || certificateThumbprint);
-const signingConfigured = Boolean((certificateFile && certificatePassword) || customSigning);
-const timestampServer = process.env.WINDOWS_TIMESTAMP_SERVER?.trim() || 'http://timestamp.digicert.com';
-const electronWin32X64Checksums = process.platform === 'win32' && process.arch === 'x64'
-  ? { 'electron-v43.1.1-win32-x64.zip': 'b4e9995cd3f65785eb8818276aa9020f3165ab11da41b3c762616d4a0ad8c7ad' }
-  : undefined;
-
-if (releaseSigningRequired && !signingConfigured) {
-  throw new Error('A public release requires Authenticode credentials or a configured signing command.');
-}
-if (releaseSigningRequired && certificateFile && !existsSync(certificateFile)) {
-  throw new Error('WINDOWS_CERTIFICATE_FILE does not exist.');
-}
-if (officialRelease && !certificateThumbprint) throw new Error('TTCUT_OFFICIAL_RELEASE requires WINDOWS_CERTIFICATE_THUMBPRINT.');
-if (officialRelease && (!signToolPath || !existsSync(signToolPath))) throw new Error('TTCUT_OFFICIAL_RELEASE requires an existing Windows SDK SignTool path.');
-if (certificateThumbprint && !/^[A-F0-9]{40,64}$/.test(certificateThumbprint)) throw new Error('WINDOWS_CERTIFICATE_THUMBPRINT is invalid.');
-if (!/^https?:\/\//i.test(timestampServer)) throw new Error('WINDOWS_TIMESTAMP_SERVER must be an HTTP(S) RFC 3161 endpoint.');
-
-const signingBase = {
-  ...(certificateFile ? { certificateFile } : {}),
-  ...(certificatePassword ? { certificatePassword } : {}),
-  timestampServer,
-  description: 'TTcut',
-  ...(signToolPath ? { signToolPath } : {}),
-  ...(certificateThumbprint ? {
-    automaticallySelectCertificate: false,
-    signWithParams: ['/sha1', certificateThumbprint],
-  } : customSigningParams ? { signWithParams: customSigningParams } : {}),
-  ...(process.env.TTCUT_PUBLISHER_WEBSITE ? { website: process.env.TTCUT_PUBLISHER_WEBSITE } : {}),
-};
-const packagerWindowsSign = signingConfigured ? {
-  ...signingBase,
-  hashes: ['sha256'] as NonNullable<EsmSignToolOptions['hashes']>,
-} : undefined;
-
 const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
-    icon: path.resolve('public/ttcut.ico'),
+    appBundleId: 'com.weiye.ttcut',
+    appCategoryType: 'public.app-category.sports',
+    // Electron Packager accepts PNG during development; release builds may
+    // provide TTCUT_MAC_ICON when a signed .icns asset is available.
+    icon: path.resolve(process.env.TTCUT_MAC_ICON?.trim() || 'public/ttcut-icon.png'),
     executableName: 'TTcut',
     ignore: ignoreUnbuiltSource,
     extraResource: ['.runtime/worker', '.runtime/release-metadata', 'resources'],
-    win32metadata: {
-      CompanyName: publisherName,
-      FileDescription: 'TTcut local table-tennis rally cutter',
-      InternalName: 'TTcut',
-      OriginalFilename: 'TTcut.exe',
-      ProductName: 'TTcut',
-    },
-    ...(packagerWindowsSign ? { windowsSign: packagerWindowsSign } : {}),
+    ...(process.env.TTCUT_MAC_SIGNING_IDENTITY ? {
+      osxSign: { identity: process.env.TTCUT_MAC_SIGNING_IDENTITY },
+    } : {}),
     download: {
       cacheRoot: path.resolve('.electron-cache'),
-      ...(electronWin32X64Checksums ? { checksums: electronWin32X64Checksums } : {}),
     },
   },
   rebuildConfig: {},
-  makers: [],
+  makers: [
+    new MakerDMG({ name: 'TTcut' }),
+    new MakerZIP({}, ['darwin']),
+  ],
   plugins: [
     new VitePlugin({
       build: [
         { entry: 'src/main/index.ts', config: 'vite.main.config.ts' },
         { entry: 'src/preload/index.ts', config: 'vite.preload.config.ts' },
       ],
-      renderer: [
-        {
-          name: 'main_window',
-          config: 'vite.renderer.config.ts',
-        },
-      ],
+      renderer: [{ name: 'main_window', config: 'vite.renderer.config.ts' }],
     }),
     new FusesPlugin({
       version: FuseVersion.V1,

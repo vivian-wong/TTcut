@@ -103,6 +103,7 @@ export function loadComponentCatalog(): Promise<ComponentCatalog> {
 
 export async function componentSetupInfo(): Promise<ComponentSetupInfo> {
   const catalog = await loadComponentCatalog();
+  const macOS = process.platform === 'darwin';
   const cpuAsset = catalog.analysis_runtime.assets.find((asset) => asset.variant === 'cpu');
   const largestCudaAsset = Math.max(
     0,
@@ -111,26 +112,30 @@ export async function componentSetupInfo(): Promise<ComponentSetupInfo> {
       .map((asset) => asset.size_bytes),
   );
   return {
-    analysis_offer: catalog.analysis_runtime.assets.length === ANALYSIS_RUNTIME_VARIANTS.length ? {
+    analysis_offer: macOS || catalog.analysis_runtime.assets.length === ANALYSIS_RUNTIME_VARIANTS.length ? {
       id: 'analysis',
-      version: `${catalog.analysis_runtime.python_version} / ${catalog.analysis_runtime.torch_version}`,
-      download_size_bytes: (cpuAsset?.size_bytes ?? 0) + largestCudaAsset,
+      version: macOS
+        ? `${ANALYSIS_PYTHON_VERSION} / ${ANALYSIS_TORCH_VERSION} (macOS virtual environment)`
+        : `${catalog.analysis_runtime.python_version} / ${catalog.analysis_runtime.torch_version}`,
+      download_size_bytes: macOS
+        ? 1_500_000_000
+        : (cpuAsset?.size_bytes ?? 0) + largestCudaAsset,
       license_url: catalog.analysis_runtime.license_url,
-      available_for_download: process.platform === 'win32',
+      available_for_download: macOS || process.platform === 'win32',
     } : null,
     media_offer: {
       id: 'media',
-      version: catalog.ffmpeg.version_line,
-      download_size_bytes: catalog.ffmpeg.size_bytes,
+      version: macOS ? 'FFmpeg from Homebrew or a bundled macOS build' : catalog.ffmpeg.version_line,
+      download_size_bytes: macOS ? 100_000_000 : catalog.ffmpeg.size_bytes,
       license_url: catalog.ffmpeg.license_url,
-      available_for_download: process.platform === 'win32',
+      available_for_download: macOS || process.platform === 'win32',
     },
-    x264_manual_offer: {
-      id: 'media-x264',
-      version: catalog.ffmpeg_x264.version_line,
-      filename: catalog.ffmpeg_x264.asset,
-      download_size_bytes: catalog.ffmpeg_x264.size_bytes,
-      license_url: catalog.ffmpeg_x264.license_url,
-    },
+    x264_manual_offer: macOS ? null : {
+        id: 'media-x264',
+        version: catalog.ffmpeg_x264.version_line,
+        filename: catalog.ffmpeg_x264.asset,
+        download_size_bytes: catalog.ffmpeg_x264.size_bytes,
+        license_url: catalog.ffmpeg_x264.license_url,
+      },
   };
 }

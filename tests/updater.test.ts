@@ -90,7 +90,7 @@ describe('application updater', () => {
     expect(mock.quitAndInstall).toHaveBeenCalledWith(true, true);
   });
 
-  it('installs the signed-release verifier before checking for updates', () => {
+  it.skipIf(process.platform !== 'win32')('installs the signed-release verifier before checking for updates', () => {
     const updater = new AppUpdater();
 
     updater.start(null);

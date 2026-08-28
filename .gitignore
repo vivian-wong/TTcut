@@ -15,6 +15,12 @@ __pycache__/
 .baseline/
 .runtime/
 resources/models/
+/models/
+*.DS_Store
+*.MOV
+*_ttcut_gt*.json
+*_ttcut_gt*.mp4
+*.egg-info/
 .tasks/
 *.partial.mp4
 .learnings/

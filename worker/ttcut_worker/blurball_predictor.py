@@ -24,6 +24,7 @@ BLURBALL_STEP = 3
 BLURBALL_MAX_DISPLACEMENT_PIXELS = 100.0
 BLURBALL_BATCH_SIZE = 16
 BLURBALL_CPU_BATCH_SIZE = 4
+BLURBALL_MPS_BATCH_SIZE = 8
 _MEAN = np.asarray([0.485, 0.456, 0.406], dtype=np.float32)[:, None, None]
 _STD = np.asarray([0.229, 0.224, 0.225], dtype=np.float32)[:, None, None]
 
@@ -165,10 +166,16 @@ class BlurBallPredictor:
         batch_size: int | None = None,
         confidence_threshold: float = BLURBALL_CONFIDENCE_THRESHOLD,
     ):
-        if loaded.device.type not in {"cpu", "cuda"}:
-            raise ValueError("BlurBall inference requires a CPU or CUDA device.")
+        if loaded.device.type not in {"cpu", "cuda", "mps"}:
+            raise ValueError("BlurBall inference requires a CPU, CUDA, or Apple MPS device.")
         if batch_size is None:
-            batch_size = BLURBALL_CPU_BATCH_SIZE if loaded.device.type == "cpu" else BLURBALL_BATCH_SIZE
+            batch_size = (
+                BLURBALL_CPU_BATCH_SIZE
+                if loaded.device.type == "cpu"
+                else BLURBALL_MPS_BATCH_SIZE
+                if loaded.device.type == "mps"
+                else BLURBALL_BATCH_SIZE
+            )
         if batch_size <= 0:
             raise ValueError("BlurBall inference requires a positive batch size.")
         if not math.isfinite(confidence_threshold) or not 0 <= confidence_threshold <= 1:
@@ -262,9 +269,15 @@ class BlurBallPredictor:
                 inference_seconds += time.perf_counter() - inference_started
                 heatmaps = output.float().cpu().numpy()
             except RuntimeError as error:
-                if is_cuda and "out of memory" in str(error).lower():
-                    torch.cuda.empty_cache()
-                    raise DeviceError("CUDA ran out of memory during BlurBall inference.") from error
+                if "out of memory" in str(error).lower():
+                    if is_cuda:
+                        torch.cuda.empty_cache()
+                        raise DeviceError("CUDA ran out of memory during BlurBall inference.") from error
+                    if self.loaded.device.type == "mps":
+                        empty_cache = getattr(getattr(torch, "mps", None), "empty_cache", None)
+                        if empty_cache:
+                            empty_cache()
+                        raise DeviceError("Apple MPS ran out of memory during BlurBall inference.") from error
                 raise
             for window_index, window in enumerate(windows):
                 for output_index, packet in enumerate(window.packets):
@@ -419,9 +432,15 @@ class BlurBallPredictor:
                 inference_seconds += time.perf_counter() - inference_started
                 heatmaps = output.float().cpu().numpy()
             except RuntimeError as error:
-                if is_cuda and "out of memory" in str(error).lower():
-                    torch.cuda.empty_cache()
-                    raise DeviceError("CUDA ran out of memory during BlurBall inference.") from error
+                if "out of memory" in str(error).lower():
+                    if is_cuda:
+                        torch.cuda.empty_cache()
+                        raise DeviceError("CUDA ran out of memory during BlurBall inference.") from error
+                    if self.loaded.device.type == "mps":
+                        empty_cache = getattr(getattr(torch, "mps", None), "empty_cache", None)
+                        if empty_cache:
+                            empty_cache()
+                        raise DeviceError("Apple MPS ran out of memory during BlurBall inference.") from error
                 raise
             for window_index, center in enumerate(centers):
                 detections = _decode_heatmap(

@@ -1,56 +1,37 @@
-const officialRelease = process.env.TTCUT_OFFICIAL_RELEASE === '1';
-const certificateSha1 = process.env.WINDOWS_CERTIFICATE_THUMBPRINT?.replace(/\s+/g, '').toUpperCase();
 const version = require('./package.json').version;
 const updateChannel = version.includes('-') ? 'beta' : 'latest';
-
-if (officialRelease && !certificateSha1) {
-  throw new Error('TTCUT_OFFICIAL_RELEASE requires WINDOWS_CERTIFICATE_THUMBPRINT.');
-}
+const owner = process.env.TTCUT_GITHUB_OWNER || 'vivian-wong';
+const repo = process.env.TTCUT_GITHUB_REPO || 'TTcut';
 
 module.exports = {
   appId: 'com.weiye.ttcut',
   productName: 'TTcut',
   asar: true,
   directories: {
-    output: 'out/make/nsis/x64',
-    buildResources: '.runtime/installer-assets',
+    output: 'out/make',
+    buildResources: 'public',
   },
-  artifactName: 'TTcut-${version}-x64-Setup.${ext}',
+  artifactName: 'TTcut-${version}-${arch}.${ext}',
   generateUpdatesFilesForAllChannels: true,
   publish: [{
     provider: 'github',
-    owner: 'WeiyePlayer',
-    repo: 'TTcut',
+    owner,
+    repo,
     channel: updateChannel,
   }],
-  win: {
-    target: [{ target: 'nsis', arch: ['x64'] }],
-    icon: '.runtime/installer-assets/ttcut.ico',
-    ...(certificateSha1 ? {
-      signtoolOptions: {
-        certificateSha1,
-        publisherName: 'weiye',
-        rfc3161TimeStampServer: process.env.WINDOWS_TIMESTAMP_SERVER || 'http://timestamp.digicert.com',
-      },
-    } : {}),
+  mac: {
+    target: [
+      { target: 'dmg', arch: ['arm64', 'x64'] },
+      { target: 'zip', arch: ['arm64', 'x64'] },
+    ],
+    icon: process.env.TTCUT_MAC_ICON || 'public/ttcut-icon.png',
+    category: 'public.app-category.sports',
+    hardenedRuntime: Boolean(process.env.TTCUT_MAC_SIGNING_IDENTITY),
+    gatekeeperAssess: false,
   },
-  nsis: {
-    warningsAsErrors: false,
-    oneClick: false,
-    perMachine: false,
-    allowElevation: false,
-    allowToChangeInstallationDirectory: false,
-    createDesktopShortcut: false,
-    createStartMenuShortcut: false,
-    runAfterFinish: true,
-    displayLanguageSelector: false,
-    installerLanguages: ['en_US', 'zh_CN'],
-    include: 'build/installer/installer.nsh',
-    installerIcon: '.runtime/installer-assets/ttcut.ico',
-    uninstallerIcon: '.runtime/installer-assets/ttcut.ico',
-    installerHeader: '.runtime/installer-assets/header.bmp',
-    installerSidebar: '.runtime/installer-assets/sidebar.bmp',
-    uninstallerSidebar: '.runtime/installer-assets/sidebar.bmp',
-    differentialPackage: true,
+  dmg: {
+    title: 'TTcut',
+    icon: process.env.TTCUT_MAC_ICON || 'public/ttcut-icon.png',
+    sign: Boolean(process.env.TTCUT_MAC_SIGNING_IDENTITY),
   },
 };

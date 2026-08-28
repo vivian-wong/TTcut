@@ -11,10 +11,11 @@ describe('analysisProcessEnvironment', () => {
       OPENCV_FFMPEG_READ_ATTEMPTS: '4096',
     });
 
-    expect(environment).toEqual({
+    expect(environment).toMatchObject({
       KEEP_ME: 'yes',
       OPENCV_FFMPEG_READ_ATTEMPTS: '65536',
     });
+    if (process.platform === 'darwin') expect(environment.PYTORCH_ENABLE_MPS_FALLBACK).toBe('1');
     expect(OPENCV_FFMPEG_READ_ATTEMPTS).toBe('65536');
   });
 });

@@ -8,17 +8,16 @@ TTcut is a local automatic table-tennis video cutter for players and enthusiasts
 
 Videos, analysis results, and history stay on the local computer. TTcut requires no account, uploads no video, and collects no telemetry. An internet connection is required when installing the resources needed for the first run; analysis, preview, and cutting can run offline after setup.
 
-> The current stable release is `v1.2.9` for Windows x64.
+> This fork targets macOS on Apple Silicon and Intel Macs. The current application version is `v1.2.9`.
 
 ## Download and installation
 
-1. Download the Windows version from [TTcut Releases](https://github.com/WeiyePlayer/TTcut/releases).
-2. Download the Android version from [TTcut-Mobile-Releases](https://github.com/WeiyePlayer/TTcut-Mobile-Releases/releases).
-3. If GitHub downloads are slow, use the Baidu Netdisk mirror: [link](https://pan.baidu.com/s/1LXDzs74xOM1t50-IRM_Vvw?pwd=ttct), extraction code: `ttct`.
-4. Run the installer, choose the installation root, and decide whether to create a desktop shortcut. Application files are written under `<root>\app`; large runtime resources, downloads, and import staging are stored under `<root>\data\components`. A Start menu shortcut is always created.
-5. On first launch, open Settings, review the prompts, and install the required runtime resources.
+1. Download a DMG or ZIP from [this fork's Releases](https://github.com/vivian-wong/TTcut/releases).
+2. Open the DMG and drag TTcut to Applications, or unzip the portable archive into a folder you control.
+3. On first launch, open Settings and approve installation of the local analysis and media resources.
+4. Install Python 3.12 before installing the analysis resource. The media setup can install the local video-processing tool through Homebrew.
 
-TTcut detects an NVIDIA GPU automatically and falls back to CPU if accelerated setup or its self-test fails. Its video-processing capability reads media information, cuts and joins segments, and validates exported files.
+TTcut uses Apple GPU (MPS) acceleration on Apple Silicon when available and falls back to CPU if accelerated setup or its self-test fails. Its video-processing capability reads media information, cuts and joins segments, and validates exported files.
 
 ## What's new in v1.2.9
 
@@ -90,7 +89,7 @@ The installer includes the ball- and table-recognition resources required at run
 - organizing valid rallies with shared table-region, timing, and rally rules;
 - selecting GPU acceleration or CPU processing according to the local environment.
 
-Runtime resources are installed under `<root>\data\components`. Models shipped with the application are checked against fixed sizes and SHA-256 values before packaging.
+Runtime resources are installed under `<root>/data/components`. Models shipped with the application are checked against fixed sizes and SHA-256 values before packaging.
 
 ## Video processing
 
@@ -105,34 +104,32 @@ Regular videos use the default processing configuration. An optional video-proce
 
 ## Run from source
 
-Requirements: Windows x64, Node.js 22, and npm 10. Install dependencies and start TTcut:
+Requirements: macOS, Node.js 22, npm 10, and Python 3.12 for local analysis. Install dependencies and start TTcut:
 
-```powershell
+```sh
 npm install
 npm start
 ```
 
 Validation and packaging:
 
-```powershell
+```sh
 npm run typecheck
 npm test
 python -m pytest worker/tests -q
 npm run test:e2e
-npm run verify:release
 npm run make
-npm run make:official
 ```
 
-`npm run make` creates the current version's local unsigned installer and update metadata; it does not change the version or upload a Release. `npm run make:official` applies the official signing and release-verification gates.
+`npm run make` creates the current version's local unsigned DMG, ZIP, and macOS update metadata; it does not change the version or upload a Release. Set `TTCUT_MAC_SIGNING_IDENTITY` when building a signed distribution.
 
-Videos, model weights, and runtime resources required by the real end-to-end workflow are not distributed with the repository and must be supplied as verified local files on the test machine. The 125%, 150%, and 200% layout cases provide automated DPI regression coverage on the current machine; they are not cross-version Windows certification. Startup and pre-task checks determine system, architecture, and runtime-resource compatibility. See the [Windows compatibility policy](docs/windows-compatibility.md).
+Videos, model weights, and runtime resources required by the real end-to-end workflow are not distributed with the repository and must be supplied as verified local files on the test machine. Startup and pre-task checks determine macOS architecture and local resource compatibility.
 
 ## Known limitations
 
 - The single-video workflow handles one MP4 or MOV at a time; Batch tasks accepts multiple MP4/MOV files and runs a serial “calibrate first, then process” queue with manual recovery for failed items.
 - The displayed count is a bounce-event proxy, not a ground-truth paddle-hit count.
-- Windows x64 remains the primary build. Removing the Windows build-number gate does not guarantee that older Windows versions, x86 systems, or ARM64 systems can run every required dependency.
+- macOS Intel and Apple Silicon builds are produced separately; the analysis environment must match the machine architecture. The video-processing tool and Python are kept outside the replaceable app bundle so updates do not invalidate local resources.
 
 More implementation and release documentation is available under [`docs`](docs).
 

@@ -23,7 +23,7 @@ export async function startAutoCalibration(
   window: BrowserWindow,
   value: {
     videoPath: string;
-    device: 'auto' | 'cuda' | 'cpu';
+    device: 'auto' | 'cuda' | 'mps' | 'cpu';
   },
 ): Promise<string> {
   if (hasActiveTasks()) throw new Error('TASK_BUSY');

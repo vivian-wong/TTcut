@@ -8,14 +8,14 @@ TTcut 是一款面向乒乓球爱好者的本地乒乓球视频自动剪辑工�
 
 视频、分析结果和历史记录只保存在本机；软件不要求登录、不上传视频、不采集遥测。首次安装运行所需资源时需要联网，安装完成后可以离线分析、预览和剪辑。
 
-> 当前稳定版本为 `v1.2.9`，面向 Windows x64。
+> 此 fork 面向 macOS，支持 Apple Silicon 和 Intel；当前应用版本为 `v1.2.9`。
 
 ## 下载与安装
 
-1. Windows 从 [TTcut Release](https://github.com/WeiyePlayer/TTcut/releases) 下载。
-2. Android 从 [TTcut-Mobile-Releases](https://github.com/WeiyePlayer/TTcut-Mobile-Releases/releases) 下载。
-3. 首次启动进入设置，同意后完成分析、视频处理组件安装。
-4. 若分析、视频处理组件下载缓慢，可根据电脑硬件情况使用网盘按需下载：[链接](https://pan.baidu.com/s/1LXDzs74xOM1t50-IRM_Vvw?pwd=ttct)，提取码：`ttct`，然后取消软件内下载改为手动导入。
+1. 从 [此 fork 的 Releases](https://github.com/vivian-wong/TTcut/releases) 下载 DMG 或 ZIP。
+2. 打开 DMG 将 TTcut 拖入“应用程序”，或将 ZIP 解压到你有权限的目录。
+3. 首次启动进入设置，同意后完成本地分析和视频处理组件安装。
+4. 安装分析组件前请准备 Python 3.12；视频组件可以通过 Homebrew 安装本地视频处理工具。
 
 ## v1.2.9 更新
 
@@ -87,7 +87,7 @@ TTcut 是一款面向乒乓球爱好者的本地乒乓球视频自动剪辑工�
 - 使用统一的球台区域、时间间隔和回合规则整理有效回合。
 - 根据本机环境选择 GPU 加速或 CPU 处理。
 
-运行资源安装在所选安装根的 `<root>\data\components`。随应用提供的模型会在打包前按固定大小和 SHA-256 校验。
+运行资源安装在所选安装根的 `<root>/data/components`。随应用提供的模型会在打包前按固定大小和 SHA-256 校验。
 
 ## 视频处理
 
@@ -102,34 +102,32 @@ TTcut 是一款面向乒乓球爱好者的本地乒乓球视频自动剪辑工�
 
 ## 从源码运行
 
-要求 Windows x64、Node.js 22、npm 10。安装依赖并启动：
+要求 macOS、Node.js 22、npm 10；本地分析还需要 Python 3.12。安装依赖并启动：
 
-```powershell
+```sh
 npm install
 npm start
 ```
 
 验证与构建：
 
-```powershell
+```sh
 npm run typecheck
 npm test
 python -m pytest worker/tests -q
 npm run test:e2e
-npm run verify:release
 npm run make
-npm run make:official
 ```
 
-`npm run make` 生成当前版本的本地未签名安装包和更新元数据；它不修改版本，也不上传 Release。`npm run make:official` 执行正式签名和发布校验。
+`npm run make` 生成当前版本的本地未签名 DMG、ZIP 和 macOS 更新元数据；它不修改版本，也不上传 Release。设置 `TTCUT_MAC_SIGNING_IDENTITY` 后可构建签名发行包。
 
-真实端到端测试所需的视频、模型权重和运行资源不随仓库分发，需要在测试机器上使用已验证的本地文件。125%、150%、200% 的布局用例用于当前机器上的自动化 DPI 回归检查，不构成跨 Windows 版本认证。系统、架构和运行资源兼容性由应用启动自检与任务前检查共同保证，详见 [Windows 兼容策略](docs/windows-compatibility.md)。
+真实端到端测试所需的视频、模型权重和运行资源不随仓库分发，需要在测试机器上使用已验证的本地文件。系统、架构和运行资源兼容性由应用启动自检与任务前检查共同保证。
 
 ## 已知限制
 
 - 单视频工作流一次处理一个 MP4 或 MOV；批量任务支持一次选择多个 MP4/MOV，并按“先标定、后处理”的串行队列运行，失败项目可手动恢复。
 - 板数是弹跳代理值，不是真实击球计数。
-- 不再做 Windows build / 系统版本硬拦截；程序仍以 Windows x64 为主。旧版 Windows、x86、ARM64 能否实际运行取决于本机环境与依赖，不保证可用。
+- macOS Intel 和 Apple Silicon 需要分别构建；分析环境必须与本机架构匹配。视频处理工具和 Python 保存在可替换应用包之外，应用更新不会破坏本地组件。
 
 更多实现和发行资料位于 [`docs`](docs) 目录。
 

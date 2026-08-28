@@ -54,6 +54,14 @@ export function resolveInstallationLayout(): InstallationLayout {
     return layoutFromRoot(developmentRoot, app.getPath('userData'));
   }
 
+  // macOS application bundles are replaceable as one signed .app. Runtime
+  // components must live in user data so updates never need to mutate the
+  // bundle and a read-only install location remains usable.
+  if (process.platform === 'darwin') {
+    const userDataRoot = path.resolve(app.getPath('userData'));
+    return layoutFromRoot(path.join(userDataRoot, 'installation'), userDataRoot);
+  }
+
   const appRoot = path.dirname(path.resolve(process.execPath));
   const derivedRoot = path.dirname(appRoot);
   const registeredRoot = readRegisteredInstallRoot();
