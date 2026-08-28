@@ -8,14 +8,14 @@ TTcut is a local automatic table-tennis video cutter for players and enthusiasts
 
 Videos, analysis results, and history stay on the local computer. TTcut requires no account, uploads no video, and collects no telemetry. An internet connection is required when installing the resources needed for the first run; analysis, preview, and cutting can run offline after setup.
 
-> This fork targets macOS on Apple Silicon and Intel Macs. The current application version is `v1.2.9`.
+> This fork targets Apple Silicon Macs (arm64) only. Intel Macs are not supported. The current application version is `v1.2.9`.
 
 ## Download and installation
 
 1. Download a DMG or ZIP from [this fork's Releases](https://github.com/vivian-wong/TTcut/releases).
 2. Open the DMG and drag TTcut to Applications, or unzip the portable archive into a folder you control.
 3. On first launch, open Settings and approve installation of the local analysis and media resources.
-4. Install Python 3.12 before installing the analysis resource. The media setup can install the local video-processing tool through Homebrew.
+4. You do not need to install Python 3.12 manually. TTcut installs an Apple Silicon-compatible Python/PyTorch analysis environment and detects or installs the video-processing tool.
 
 TTcut uses Apple GPU (MPS) acceleration on Apple Silicon when available and falls back to CPU if accelerated setup or its self-test fails. Its video-processing capability reads media information, cuts and joins segments, and validates exported files.
 
@@ -25,6 +25,7 @@ TTcut uses Apple GPU (MPS) acceleration on Apple Silicon when available and fall
 - After calibration, variable-frame-rate video is preferentially converted to constant-frame-rate processing media for analysis, preview, cutting, and newly created XML. The original video remains the identity, calibration, and default-output source.
 - If constant-frame-rate preparation runs out of space, transcoding fails, or output validation fails, TTcut shows a clear warning and continues analysis with the original variable-frame-rate video.
 - Improved the rally-analysis flow and settings defaults, and fixed related progress, history, and export hand-offs.
+- macOS distribution is now arm64-only; first-run setup selects the matching analysis runtime and adapts export filters to the installed FFmpeg version.
 
 See the [v1.2.9 release notes](docs/release-notes-v1.2.9.en.md) for the complete details.
 
@@ -129,7 +130,7 @@ Videos, model weights, and runtime resources required by the real end-to-end wor
 
 - The single-video workflow handles one MP4 or MOV at a time; Batch tasks accepts multiple MP4/MOV files and runs a serial “calibrate first, then process” queue with manual recovery for failed items.
 - The displayed count is a bounce-event proxy, not a ground-truth paddle-hit count.
-- macOS Intel and Apple Silicon builds are produced separately; the analysis environment must match the machine architecture. The video-processing tool and Python are kept outside the replaceable app bundle so updates do not invalidate local resources.
+- The macOS distribution supports Apple Silicon arm64 only; Intel Macs are not supported. The video-processing tool and Python are kept outside the replaceable app bundle so updates do not invalidate local resources.
 
 More implementation and release documentation is available under [`docs`](docs).
 

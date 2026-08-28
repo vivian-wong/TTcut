@@ -156,6 +156,21 @@ describe('media export planning', () => {
     },
   );
 
+  it('omits newer setpts options when the active FFmpeg does not support them', () => {
+    const args = buildSegmentReencodeArgs(
+      metadata.path,
+      'legacy-ffmpeg.mp4',
+      oneGroup,
+      5,
+      metadata,
+      'libx264',
+      false,
+    );
+    const filter = args[args.indexOf('-filter_complex') + 1]!;
+    expect(filter).toContain('setpts=PTS-STARTPTS,setsar=sar=1/1');
+    expect(filter).not.toContain('strip_fps');
+  });
+
   it('disables x264 B-frames only for independently concatenated segments', () => {
     const segmentArgs = buildSegmentReencodeArgs(
       metadata.path,

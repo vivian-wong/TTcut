@@ -27,7 +27,7 @@ import {
 } from '../domain/custom-clips';
 import { buildPremiereXml } from '../domain/premiere-xml';
 import { normalizedVideoRotation } from '../domain/video-input';
-import { resolveUsableMediaComponents, type MediaEncoder } from './components';
+import { resolveUsableMediaComponents, type MediaEncoder, type UsableMediaComponents } from './components';
 import { logLine } from './logger';
 import { getHistoryStore } from './history';
 import {
@@ -521,7 +521,7 @@ function wrapExportError(error: unknown, code: string): Error {
 async function executeFastSegmented(
   window: BrowserWindow,
   taskId: string,
-  components: { ffmpeg: string; ffprobe: string; mediaEncoder: MediaEncoder },
+  components: UsableMediaComponents & { mediaEncoder: MediaEncoder },
   analysisVideo: VideoMetadata,
   groups: readonly CutGroup[],
   partial: string,
@@ -557,6 +557,7 @@ async function executeFastSegmented(
           seekStart,
           analysisVideo,
           components.mediaEncoder,
+          components.supportsStripFps,
         ),
         group.end - group.start,
         'cutting-and-exporting',
@@ -614,7 +615,7 @@ async function executeFastSegmented(
 async function executeFastSingle(
   window: BrowserWindow,
   taskId: string,
-  components: { ffmpeg: string; ffprobe: string; mediaEncoder: MediaEncoder },
+  components: UsableMediaComponents & { mediaEncoder: MediaEncoder },
   analysisVideo: VideoMetadata,
   group: CutGroup,
   partial: string,
@@ -641,6 +642,7 @@ async function executeFastSingle(
         seekStart,
         analysisVideo,
         components.mediaEncoder,
+        components.supportsStripFps,
       ),
       group.end - group.start,
       'cutting-and-exporting',
@@ -665,7 +667,7 @@ async function executeExport(
   taskId: string,
   request: ExportRequest,
   record: Awaited<ReturnType<ReturnType<typeof getHistoryStore>['open']>>,
-  components: { ffmpeg: string; ffprobe: string; mediaEncoder: MediaEncoder },
+  components: UsableMediaComponents & { mediaEncoder: MediaEncoder },
   groups: readonly CutGroup[],
   output: string,
   partial: string,
@@ -890,7 +892,7 @@ async function executeCustomArtifactExport(
   outputs: { rallyVideos: boolean; premiereXml: boolean },
   segments: readonly ValidatedCustomExportSegment[],
   outputDirectory: string,
-  components: { ffmpeg: string; ffprobe: string; mediaEncoder: MediaEncoder } | null,
+  components: (UsableMediaComponents & { mediaEncoder: MediaEncoder }) | null,
 ): Promise<void> {
   const analysis = record.analysis;
   const sourceVideoPath = analysis.source_video?.path ?? analysis.video.path;
@@ -999,6 +1001,7 @@ async function executeCustomArtifactExport(
               seekStart,
               analysis.video,
               components.mediaEncoder,
+              components.supportsStripFps,
             ),
             Math.max(0.001, segment.end - segment.start),
             'exporting-rallies',
@@ -1101,6 +1104,15 @@ export async function startExport(window: BrowserWindow, rawRequest: ExportReque
     try {
       beginTrackedTask(taskId);
       taskTracked = true;
+      const usableComponents = mediaAvailable && components?.ffmpeg && components.ffprobe
+        && components.mediaEncoder !== 'unavailable'
+        ? {
+          ffmpeg: components.ffmpeg,
+          ffprobe: components.ffprobe,
+          mediaEncoder: components.mediaEncoder,
+          supportsStripFps: components.supportsStripFps,
+        }
+        : null;
       void executeCustomArtifactExport(
         window,
         taskId,
@@ -1108,9 +1120,7 @@ export async function startExport(window: BrowserWindow, rawRequest: ExportReque
         { rallyVideos: outputs.rallyVideos, premiereXml: outputs.premiereXml },
         customSegments!,
         outputDirectory,
-        mediaAvailable && components?.ffmpeg && components.ffprobe && components.mediaEncoder !== 'unavailable'
-          ? { ffmpeg: components.ffmpeg, ffprobe: components.ffprobe, mediaEncoder: components.mediaEncoder }
-          : null,
+        usableComponents,
       );
       return taskId;
     } catch (error) {
@@ -1122,10 +1132,11 @@ export async function startExport(window: BrowserWindow, rawRequest: ExportReque
   if (!components?.ffmpeg || !components.ffprobe || components.mediaEncoder === 'unavailable') {
     throw new Error('MEDIA_COMPONENT_MISSING');
   }
-  const mediaComponents = {
+  const mediaComponents: UsableMediaComponents & { mediaEncoder: MediaEncoder } = {
     ffmpeg: components.ffmpeg,
     ffprobe: components.ffprobe,
     mediaEncoder: components.mediaEncoder,
+    supportsStripFps: components.supportsStripFps,
   };
   const output = await chooseOutput(window, sourceVideoPath, request);
   const partial = path.join(path.dirname(output), `.${path.basename(output, '.mp4')}.${taskId}.partial.mp4`);

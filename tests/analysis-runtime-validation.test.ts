@@ -40,6 +40,7 @@ import {
   formatAnalysisRuntimeDiagnostics,
   validateAnalysisRuntime,
 } from '../src/main/components';
+import { macosRuntimeProfile } from '../src/main/runtime-layout';
 import { ProcessExecutionError } from '../src/main/processes';
 
 describe('analysis runtime validation', () => {
@@ -75,10 +76,10 @@ describe('analysis runtime validation', () => {
     processMock.value = {
       python_executable: '/usr/local/bin/python3.12',
       python: '3.12.13',
-      torch: '2.12.1',
+      torch: macosRuntimeProfile().torch,
       torch_cuda: null,
-      opencv: '4.13.0',
-      numpy: '2.5.1',
+      opencv: macosRuntimeProfile().opencv,
+      numpy: macosRuntimeProfile().numpy,
       acceleration: 'mps',
       cuda_available: false,
       mps_available: true,
@@ -89,7 +90,7 @@ describe('analysis runtime validation', () => {
 
     await expect(validateAnalysisRuntime('python3.12', 'macos')).resolves.toMatchObject({
       pythonVersion: '3.12.13',
-      torchVersion: '2.12.1',
+      torchVersion: macosRuntimeProfile().torch,
       acceleration: 'mps',
       variant: 'macos',
     });

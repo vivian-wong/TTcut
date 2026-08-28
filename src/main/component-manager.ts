@@ -38,6 +38,7 @@ import {
   ANALYSIS_RUNTIME_VARIANTS,
   analysisRuntimeDirectory,
   cudaVariantForComputeCapability,
+  macosRuntimeProfile,
   MACOS_RUNTIME_DIRECTORY,
   MACOS_RUNTIME_VARIANT,
   type AnalysisRuntimeVariant,
@@ -86,8 +87,19 @@ function executableOnPath(name: string): string | null {
 
 async function findMacPython(): Promise<string> {
   const home = app.getPath('home');
+  const condaRoots = [
+    process.env.CONDA_PREFIX,
+    path.join(home, 'miniconda3'),
+    path.join(home, 'anaconda3'),
+    path.join(home, 'miniforge3'),
+    path.join(home, 'mambaforge'),
+  ].filter((value): value is string => Boolean(value));
   const candidates = [
     process.env.TTCUT_PYTHON,
+    ...condaRoots.flatMap((root) => [
+      path.join(root, 'bin', 'python3.12'),
+      path.join(root, 'bin', 'python3'),
+    ]),
     path.join(home, 'Library', 'Python', '3.12', 'bin', 'python3'),
     path.join(home, '.pyenv', 'shims', 'python3.12'),
     '/opt/homebrew/bin/python3.12',
@@ -515,7 +527,7 @@ async function installMacAnalysisRuntime(
   const staging = path.join(root, '.staging', `${taskId}-macos-runtime`);
   const backup = path.join(root, '.backup', `${taskId}-macos-runtime`);
   const python = await findMacPython();
-  const requirements = packagedResource('worker', 'requirements-macos.txt');
+  const requirements = packagedResource('worker', macosRuntimeProfile().requirementsFile);
   if (!await exists(requirements)) throw new Error('MACOS_REQUIREMENTS_MISSING');
 
   await mkdir(path.dirname(target), { recursive: true });

@@ -9,6 +9,8 @@ import {
   ANALYSIS_RUNTIME_VARIANTS,
   ANALYSIS_TORCH_VERSION,
   analysisRuntimeDirectory,
+  macosRuntimeProfile,
+  MACOS_PYTHON_VERSION,
 } from './runtime-layout';
 
 const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
@@ -115,7 +117,7 @@ export async function componentSetupInfo(): Promise<ComponentSetupInfo> {
     analysis_offer: macOS || catalog.analysis_runtime.assets.length === ANALYSIS_RUNTIME_VARIANTS.length ? {
       id: 'analysis',
       version: macOS
-        ? `${ANALYSIS_PYTHON_VERSION} / ${ANALYSIS_TORCH_VERSION} (macOS virtual environment)`
+        ? `${MACOS_PYTHON_VERSION} / ${macosRuntimeProfile().torch} (macOS virtual environment)`
         : `${catalog.analysis_runtime.python_version} / ${catalog.analysis_runtime.torch_version}`,
       download_size_bytes: macOS
         ? 1_500_000_000

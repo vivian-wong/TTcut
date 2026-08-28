@@ -21,8 +21,8 @@ module.exports = {
   }],
   mac: {
     target: [
-      { target: 'dmg', arch: ['arm64', 'x64'] },
-      { target: 'zip', arch: ['arm64', 'x64'] },
+      { target: 'dmg', arch: ['arm64'] },
+      { target: 'zip', arch: ['arm64'] },
     ],
     icon: process.env.TTCUT_MAC_ICON || 'public/ttcut-icon.png',
     category: 'public.app-category.sports',

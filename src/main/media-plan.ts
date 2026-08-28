@@ -134,14 +134,16 @@ export function buildTrimFilter(
   groups: readonly CutGroup[],
   hasAudio: boolean,
   sampleAspectRatio: string | null | undefined,
+  stripFps = true,
 ): { filter: string; maps: string[] } {
   const parts: string[] = [];
   const sar = normalizedSar(sampleAspectRatio);
+  const setpts = stripFps ? 'setpts=PTS-STARTPTS:strip_fps=1' : 'setpts=PTS-STARTPTS';
   if (groups.length === 1) {
     const group = groups[0]!;
     parts.push(
       `[0:v:0]trim=start=${group.start.toFixed(6)}:end=${group.end.toFixed(6)},`
-      + `setpts=PTS-STARTPTS:strip_fps=1,setsar=sar=${sar}[vout]`,
+      + `${setpts},setsar=sar=${sar}[vout]`,
     );
     if (hasAudio) {
       parts.push(
@@ -159,7 +161,7 @@ export function buildTrimFilter(
     groups.forEach((group, index) => {
       parts.push(
         `[vsrc${index}]trim=start=${group.start.toFixed(6)}:end=${group.end.toFixed(6)},`
-        + `setpts=PTS-STARTPTS:strip_fps=1[v${index}]`,
+        + `${setpts}[v${index}]`,
       );
       if (hasAudio) {
         parts.push(
@@ -190,9 +192,10 @@ export function buildReencodeArgs(
   groups: readonly CutGroup[],
   metadata: VideoMetadata,
   encoder: MediaEncoder = 'libopenh264',
+  stripFps = true,
 ): string[] {
   const hasAudio = metadata.audio_codec !== null;
-  const filter = buildTrimFilter(groups, hasAudio, metadata.sample_aspect_ratio);
+  const filter = buildTrimFilter(groups, hasAudio, metadata.sample_aspect_ratio, stripFps);
   const args = [
     '-hide_banner', '-y', '-autorotate', '-i', input,
     '-filter_complex', filter.filter, ...filter.maps,
@@ -253,6 +256,7 @@ export function buildSegmentReencodeArgs(
   seekStart: number,
   metadata: VideoMetadata,
   encoder: MediaEncoder = 'libopenh264',
+  stripFps = true,
 ): string[] {
   const safeSeekStart = Math.max(0, Math.min(seekStart, group.start));
   const relativeStart = group.start - safeSeekStart;
@@ -263,7 +267,7 @@ export function buildSegmentReencodeArgs(
     end: relativeEnd,
   };
   const hasAudio = metadata.audio_codec !== null;
-  const filter = buildTrimFilter([relativeGroup], hasAudio, metadata.sample_aspect_ratio);
+  const filter = buildTrimFilter([relativeGroup], hasAudio, metadata.sample_aspect_ratio, stripFps);
   const args = [
     '-hide_banner', '-y', '-autorotate',
     '-ss', safeSeekStart.toFixed(6),

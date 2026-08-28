@@ -8,7 +8,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const projectRoot = path.resolve(process.cwd());
-const arch = process.env.TTCUT_MAC_ARCH?.trim() || process.arch;
+const arch = process.env.TTCUT_MAC_ARCH?.trim() || 'arm64';
 const electronPath = process.env.TTCUT_E2E_ELECTRON
   ?? path.join(projectRoot, `out/TTcut-darwin-${arch}/TTcut.app/Contents/MacOS/TTcut`);
 

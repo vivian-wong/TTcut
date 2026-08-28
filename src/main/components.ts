@@ -10,10 +10,10 @@ import {
   ANALYSIS_PYTHON_VERSION,
   ANALYSIS_RUNTIME_ID,
   ANALYSIS_RUNTIME_VARIANTS,
-  ANALYSIS_TORCH_VERSION,
   analysisRuntimePython,
   expectedTorchVersion,
   isAnalysisRuntimeVariant,
+  macosRuntimeProfile,
   MACOS_RUNTIME_DIRECTORY,
   MACOS_RUNTIME_VARIANT,
   macosRuntimePython,
@@ -159,6 +159,12 @@ async function exists(value: string): Promise<boolean> {
 
 export type RuntimeLocation = AnalysisRuntimeVariant | typeof MACOS_RUNTIME_VARIANT | 'external' | 'legacy';
 export type MediaEncoder = 'libopenh264' | 'libx264';
+export type UsableMediaComponents = {
+  ffmpeg: string;
+  ffprobe: string;
+  mediaEncoder: MediaEncoder | 'unavailable';
+  supportsStripFps: boolean;
+};
 type RequestedDevice = 'auto' | 'cuda' | 'mps' | 'cpu';
 type ExpectedRuntimeVariant = AnalysisRuntimeVariant | typeof MACOS_RUNTIME_VARIANT;
 
@@ -199,8 +205,19 @@ function macBinaryCandidates(name: string): string[] {
 
 function macPythonCandidates(): string[] {
   const home = app.getPath('home');
+  const condaRoots = [
+    process.env.CONDA_PREFIX,
+    path.join(home, 'miniconda3'),
+    path.join(home, 'anaconda3'),
+    path.join(home, 'miniforge3'),
+    path.join(home, 'mambaforge'),
+  ].filter((value): value is string => Boolean(value));
   const values = [
     process.env.TTCUT_PYTHON,
+    ...condaRoots.flatMap((root) => [
+      path.join(root, 'bin', 'python3.12'),
+      path.join(root, 'bin', 'python3'),
+    ]),
     path.join(home, 'Library', 'Python', '3.12', 'bin', 'python3'),
     path.join(home, '.pyenv', 'shims', 'python3.12'),
     '/opt/homebrew/bin/python3.12',
@@ -445,10 +462,11 @@ export async function validateAnalysisRuntime(
   const macRuntime = process.platform === 'darwin'
     && (expectedVariant === undefined || expectedVariant === MACOS_RUNTIME_VARIANT);
   if (macRuntime) {
+    const profile = macosRuntimeProfile();
     if (typeof value.python !== 'string' || !/^3\.12\./.test(value.python)
-      || typeof value.torch !== 'string' || !/^2\./.test(value.torch)
-      || typeof value.numpy !== 'string' || !/^2\./.test(value.numpy)
-      || typeof value.opencv !== 'string' || !/^4\./.test(value.opencv)) {
+      || value.torch !== profile.torch
+      || value.numpy !== profile.numpy
+      || value.opencv !== profile.opencv) {
       throw runtimeFailure('ANALYSIS_RUNTIME_VERSION_MISMATCH', python, result, value);
     }
     if (value.acceleration !== 'cpu' && value.acceleration !== 'mps') {
@@ -528,7 +546,7 @@ export async function validateMediaComponent(
   ffmpeg: string,
   ffprobe: string,
   encoder: MediaEncoder | 'auto' = 'libopenh264',
-): Promise<{ version: string; encoder: MediaEncoder }> {
+): Promise<{ version: string; encoder: MediaEncoder; supportsStripFps: boolean }> {
   const [version, probeVersion, build, encoders] = await Promise.all([
     runProcess(ffmpeg, ['-version'], { timeoutMs: 10_000 }),
     runProcess(ffprobe, ['-version'], { timeoutMs: 10_000 }),
@@ -547,7 +565,13 @@ export async function validateMediaComponent(
       throw new Error('MEDIA_RUNTIME_ENCODER_MISSING:h264');
     }
     if (!/\baac\b/.test(encoders.stdout)) throw new Error('MEDIA_RUNTIME_ENCODER_MISSING:aac');
-    return { version: firstLine.replace(/^ffmpeg version\s+/, ''), encoder: selected };
+    const setptsHelp = await runProcess(ffmpeg, ['-hide_banner', '-h', 'filter=setpts'], { timeoutMs: 10_000 })
+      .catch(() => null);
+    return {
+      version: firstLine.replace(/^ffmpeg version\s+/, ''),
+      encoder: selected,
+      supportsStripFps: Boolean(setptsHelp?.stdout.includes('strip_fps')),
+    };
   }
   const catalog = await loadComponentCatalog();
   const asset = encoder === 'libx264' ? catalog.ffmpeg_x264 : catalog.ffmpeg;
@@ -561,7 +585,13 @@ export async function validateMediaComponent(
   for (const requiredEncoder of asset.required_encoders) {
     if (!new RegExp(`\\b${escapeRegExp(requiredEncoder)}\\b`).test(encoders.stdout)) throw new Error(`MEDIA_RUNTIME_ENCODER_MISSING:${requiredEncoder}`);
   }
-  return { version: firstLine.replace(/^ffmpeg version\s+/, ''), encoder };
+  const setptsHelp = await runProcess(ffmpeg, ['-hide_banner', '-h', 'filter=setpts'], { timeoutMs: 10_000 })
+    .catch(() => null);
+  return {
+    version: firstLine.replace(/^ffmpeg version\s+/, ''),
+    encoder,
+    supportsStripFps: Boolean(setptsHelp?.stdout.includes('strip_fps')),
+  };
 }
 
 export async function validateX264EightKCapability(ffmpeg: string): Promise<void> {
@@ -576,12 +606,17 @@ export async function validateX264EightKCapability(ffmpeg: string): Promise<void
   }
 }
 
-export async function resolveUsableMediaComponents(): Promise<Pick<ComponentPaths, 'ffmpeg' | 'ffprobe' | 'mediaEncoder'>> {
+export async function resolveUsableMediaComponents(): Promise<UsableMediaComponents> {
   let lastError: unknown = null;
   for (const candidate of await mediaCandidates()) {
     try {
       const validation = await validateMediaComponent(candidate.ffmpeg, candidate.ffprobe, candidate.encoder);
-      return { ffmpeg: candidate.ffmpeg, ffprobe: candidate.ffprobe, mediaEncoder: validation.encoder };
+      return {
+        ffmpeg: candidate.ffmpeg,
+        ffprobe: candidate.ffprobe,
+        mediaEncoder: validation.encoder,
+        supportsStripFps: validation.supportsStripFps,
+      };
     } catch (error) {
       lastError = error;
     }
