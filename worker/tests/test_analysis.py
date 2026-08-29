@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from ttcut_worker import calibration_worker
+from ttcut_worker import table_analyze
 from ttcut_worker.calibration import TableCalibration
 from ttcut_worker.rallies import group_rallies
 from ttcut_worker.table_analyze import _order_corners, _select_coherent_corner_pair
@@ -140,6 +141,34 @@ def test_calibration_worker_runs_table_model(monkeypatch):
     result = calibration_worker.calibrate(request)
     assert progress == [(request["video_path"], "table.pt", "cpu", request["video_metadata"])]
     assert result["calibration"]["video_width"] == 274
+
+
+def test_table_model_uses_cpu_for_mps_calibration(monkeypatch, tmp_path):
+    weight_path = tmp_path / "table.pt"
+    weight_path.write_bytes(b"checkpoint")
+    captured = {}
+
+    class FakeModel:
+        def load_state_dict(self, state, strict=True):
+            captured["state"] = state
+            captured["strict"] = strict
+
+        def to(self, device):
+            captured["device"] = device
+            return self
+
+        def eval(self):
+            return self
+
+    monkeypatch.setattr(table_analyze.torch, "load", lambda *args, **kwargs: {"model_state_dict": {}})
+    monkeypatch.setattr(table_analyze, "FixedTableModel", FakeModel)
+    monkeypatch.setattr(table_analyze, "resolve_device", lambda _requested: SimpleNamespace(type="mps"))
+
+    _model, device, _identifier = table_analyze._load_model(weight_path, "mps")
+
+    assert device.type == "cpu"
+    assert captured["device"].type == "cpu"
+    assert captured["strict"] is True
 
 
 def test_worker_uses_requested_blurball_threshold_and_records_it(monkeypatch):

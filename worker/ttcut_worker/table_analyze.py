@@ -224,6 +224,12 @@ def _load_model(weight_path: str | Path, requested_device: str):
             raise ValueError("checkpoint model_state_dict is missing")
         identifier = str(checkpoint.get("identifier") or "table_analyze")
         device = resolve_device(requested_device)
+        # Apple MPS can hard-abort on repeated tensor slicing in this table
+        # model. Automatic calibration only runs five small forwards, so keep
+        # this isolated step on CPU while the longer ball analysis can still
+        # use MPS. A resolved CUDA device remains unchanged.
+        if device.type == "mps":
+            device = torch.device("cpu")
         model = FixedTableModel()
         model.load_state_dict(state, strict=True)
         return model.to(device).eval(), device, identifier
