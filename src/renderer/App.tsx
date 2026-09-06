@@ -9,9 +9,11 @@ import {
   type ExportRequest,
   type ExportResult,
   type ExportWarning,
+  type TableAnalysis,
   type HistorySummaryV1,
   type UpdateState,
   type VideoMetadata,
+  SETTINGS_VERSION,
 } from '../shared/contracts';
 import type { AppEvent, BootstrapData, PendingComponentImport, SelectedVideo } from '../shared/api';
 import { DONATION_URL, GITHUB_URL, RELEASES_URL, WEBSITE_URL } from '../shared/urls';
@@ -79,8 +81,8 @@ export function App() {
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
   const [settings, setSettings] = useState<AppSettings>({
     language: 'zh-CN', calibration_method: 'automatic',
-    pre_roll_seconds: 2.5, post_roll_seconds: 1,
-    analysis_mode: 'full',
+    pre_roll_seconds: 0, post_roll_seconds: 0,
+    analysis_mode: 'full', settings_version: SETTINGS_VERSION,
   });
   const [view, setView] = useState<View>('auto');
   const [step, setStep] = useState<Step>('select');
@@ -91,6 +93,9 @@ export function App() {
   const [analysisWarning, setAnalysisWarning] = useState<ExportWarning | null>(null);
   const [analysisId, setAnalysisId] = useState<string | null>(null);
   const [forceManual, setForceManual] = useState(false);
+  // Automatic calibration is confirmed by the operator before a 27-minute
+  // analysis runs on it: a venue with several tables can fool the detector.
+  const [autoCalibration, setAutoCalibration] = useState<{ calibration: Calibration; tableAnalysis: TableAnalysis } | null>(null);
   const [multiVideos, setMultiVideos] = useState<SelectedVideo[]>([]);
   const [updateState, setUpdateState] = useState<UpdateState>({ status: 'idle', version: null, message: null });
   const [mode, setMode] = useState<'all' | 'highlight' | 'custom'>('all');
@@ -195,6 +200,11 @@ export function App() {
         setPoints(event.calibration.points);
         setStep(event.data.rallies.length ? 'mode' : 'empty');
       } else if (event.type === 'calibration-result') {
+        setActiveTask(null);
+        if (videoTaskOwnerRef.current === 'single') updateVideoTaskOwner(null);
+        setAutoCalibration({ calibration: event.calibration, tableAnalysis: event.tableAnalysis });
+        setPoints(event.calibration.points);
+        setStep('calibrate');
         return;
       } else if (event.type === 'export-result') {
         setActiveTask(null);
@@ -329,14 +339,28 @@ export function App() {
     setStep('custom');
   };
 
+  const detectTable = async () => {
+    if (!video || !platformSupported || !bootstrap?.components.analysis.available) return;
+    updateVideoTaskOwner('single');
+    setStep('analyzing'); setProgress({ percent: 0, stage: 'table_sampling' });
+    try {
+      setActiveTask(await window.ttcut.startAutoCalibration({ videoPath: video.path, device: 'auto' }));
+    } catch (caught) {
+      if (videoTaskOwnerRef.current === 'single') updateVideoTaskOwner(null);
+      setError({ code: errorCode(caught) }); setStep('error');
+    }
+  };
+
   const startAnalysis = async () => {
-    if (!video || !metadata || (useManualCalibration && (!calibrationValue || calibrationIssue)) || !platformSupported || !bootstrap?.components.analysis.available) return;
+    if (!video || !metadata || (!calibrationValue || calibrationIssue) || !platformSupported || !bootstrap?.components.analysis.available) return;
     updateVideoTaskOwner('single');
     setStep('analyzing'); setProgress({ percent: 0, stage: 'load_model' });
     try {
       setActiveTask(await window.ttcut.startAnalysis({
         videoPath: video.path,
-        calibrationChoice: useManualCalibration ? { method: 'manual', calibration: calibrationValue! } : { method: 'automatic' },
+        calibrationChoice: autoCalibration && !useManualCalibration
+          ? { method: 'precalibrated', calibration: calibrationValue!, table_analysis: autoCalibration.tableAnalysis }
+          : { method: 'manual', calibration: calibrationValue! },
         device: 'auto',
         historyVisibility: 'visible',
         analysisMode: settings.analysis_mode,

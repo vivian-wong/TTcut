@@ -141,9 +141,9 @@ describe('multi-task clipping', () => {
       device: 'auto',
       historyVisibility: 'deferred',
       analysisMode: 'full',
-      blurballConfidenceThreshold: 0.7,
+      blurballConfidenceThreshold: 0.5,
       blurballStage1ConfidenceThreshold: 0.3,
-      blurballStage2ConfidenceThreshold: 0.7,
+      blurballStage2ConfidenceThreshold: 0.5,
     });
 
     act(() => listener?.({

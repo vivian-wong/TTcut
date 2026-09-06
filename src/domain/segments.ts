@@ -1,7 +1,10 @@
 import type { AnalysisResultV1, CutGroup, CutSelectionV1, Rally } from '../shared/contracts';
 
 const EPSILON = 1e-9;
-export const FINAL_RALLY_TAIL_SECONDS = 1;
+// The worker's rally boundaries already carry the lead-in/lead-out convention they were
+// fitted to (see rally_params.py), so the export adds no tail of its own. Adding one here
+// again double-padded every clip and inflated the gaps between them.
+export const FINAL_RALLY_TAIL_SECONDS = 0;
 
 export class SelectionError extends Error {
   constructor(public readonly code: 'NO_RALLIES' | 'NO_HIGHLIGHTS' | 'NO_CUSTOM_SELECTION') {
@@ -51,36 +54,33 @@ export function buildCutGroups(
     })
     .sort((a, b) => a.start_time_seconds - b.start_time_seconds || a.index - b.index);
 
-  const raw: Array<Omit<CutGroup, 'start' | 'end'>> = [];
-  for (const rally of ordered) {
-    const current = raw.at(-1);
-    if (current && rally.start_time_seconds - current.rawEnd < 5 - EPSILON) {
-      current.rawEnd = Math.max(current.rawEnd, rally.end_time_seconds);
-      current.rallyIds.push(rally.id);
-    } else {
-      raw.push({
-        rallyIds: [rally.id],
-        rawStart: rally.start_time_seconds,
-        rawEnd: rally.end_time_seconds,
-      });
-    }
-  }
+  // One cut group per rally. Grouping nearby rallies used to merge genuinely separate
+  // points into a single clip -- on a real match that collapsed 116 rallies into 58 clips.
+  const raw: Array<Omit<CutGroup, 'start' | 'end'>> = ordered.map((rally) => ({
+    rallyIds: [rally.id],
+    rawStart: rally.start_time_seconds,
+    rawEnd: rally.end_time_seconds,
+  }));
 
   const expanded: CutGroup[] = [];
   for (const group of raw) {
-    const start = Math.max(0, group.rawStart - preRollSeconds);
-    // Add the fixed tail once, after the final rally in this cut group. The
-    // configured after-rally option remains unchanged and is applied in full.
+    let start = Math.max(0, group.rawStart - preRollSeconds);
     const end = Math.min(videoDuration, group.rawEnd + FINAL_RALLY_TAIL_SECONDS + postRollSeconds);
     if (end <= start) continue;
     const previous = expanded.at(-1);
-    if (previous && start <= previous.end + EPSILON) {
-      previous.rawEnd = Math.max(previous.rawEnd, group.rawEnd);
-      previous.end = Math.max(previous.end, end);
-      previous.rallyIds.push(...group.rallyIds);
-    } else {
-      expanded.push({ ...group, start, end });
+    if (previous && start < previous.end - EPSILON) {
+      // Padding made two clips overlap. Split rather than merge -- merging is what this
+      // function no longer does. The boundary goes at the midpoint of the gap the rallies
+      // actually left, so it does not move when pre- and post-roll are set differently.
+      // (./custom-clips splits the overlap itself instead; the two agree whenever the rolls
+      // are symmetric, and it has extra minimum-duration constraints this does not.)
+      const midpoint = (previous.rawEnd + group.rawStart) / 2;
+      const boundary = Math.max(previous.rawEnd, Math.min(group.rawStart, midpoint));
+      previous.end = Math.min(previous.end, boundary);
+      start = Math.max(start, boundary);
     }
+    if (end <= start) continue;
+    expanded.push({ ...group, start, end });
   }
   return expanded;
 }

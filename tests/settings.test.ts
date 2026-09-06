@@ -9,6 +9,7 @@ vi.mock('electron', () => ({
   app: { getPath: () => state.userData },
 }));
 
+import { SETTINGS_VERSION } from '../src/shared/contracts';
 import { loadSettings, saveSettings } from '../src/main/settings';
 
 describe('settings migration', () => {
@@ -26,18 +27,33 @@ describe('settings migration', () => {
     }), 'utf8');
     await expect(loadSettings()).resolves.toEqual({
       language: 'en', calibration_method: 'automatic',
-      pre_roll_seconds: 5, post_roll_seconds: 0.5,
-      analysis_mode: 'full',
+      // rolls written before version 2 compensated for a worker that under-padded; the
+      // worker now pads itself, so they are reset once
+      pre_roll_seconds: 0, post_roll_seconds: 0,
+      analysis_mode: 'full', settings_version: SETTINGS_VERSION,
     });
   });
 
-  it('defaults missing timing values to medium before-rally and short after-rally padding', async () => {
+  it('defaults missing timing values to no extra padding', async () => {
     await writeFile(path.join(state.userData, 'settings.json'), JSON.stringify({
       language: 'zh-CN', calibration_method: 'automatic',
     }), 'utf8');
     await expect(loadSettings()).resolves.toMatchObject({
-      pre_roll_seconds: 2.5,
-      post_roll_seconds: 1,
+      pre_roll_seconds: 0,
+      post_roll_seconds: 0,
+    });
+  });
+
+  it('keeps rolls that were chosen after the migration', async () => {
+    // The reset is one-time. Once the file carries the current version, a deliberate
+    // choice of padding has to survive.
+    await writeFile(path.join(state.userData, 'settings.json'), JSON.stringify({
+      language: 'zh-CN', calibration_method: 'automatic',
+      pre_roll_seconds: 2.5, post_roll_seconds: 1,
+      analysis_mode: 'full', settings_version: SETTINGS_VERSION,
+    }), 'utf8');
+    await expect(loadSettings()).resolves.toMatchObject({
+      pre_roll_seconds: 2.5, post_roll_seconds: 1,
     });
   });
 
@@ -45,7 +61,7 @@ describe('settings migration', () => {
     const settings = {
       language: 'zh-CN' as const, calibration_method: 'automatic' as const,
       pre_roll_seconds: 2.5 as const, post_roll_seconds: 2 as const,
-      analysis_mode: 'full' as const,
+      analysis_mode: 'full' as const, settings_version: SETTINGS_VERSION,
     };
     await expect(saveSettings(settings)).resolves.toEqual(settings);
     expect(JSON.parse(await readFile(path.join(state.userData, 'settings.json'), 'utf8'))).toEqual(settings);
@@ -57,8 +73,8 @@ describe('settings migration', () => {
       pre_roll_seconds: 2.5, post_roll_seconds: 2,
     }), 'utf8');
     await expect(loadSettings()).resolves.toEqual({
-      language: 'zh-CN', calibration_method: 'automatic', pre_roll_seconds: 2.5, post_roll_seconds: 2,
-      analysis_mode: 'full',
+      language: 'zh-CN', calibration_method: 'automatic', pre_roll_seconds: 0, post_roll_seconds: 0,
+      analysis_mode: 'full', settings_version: SETTINGS_VERSION,
     });
     expect(JSON.parse(await readFile(path.join(state.userData, 'settings.json'), 'utf8'))).not.toHaveProperty('ball_model_profile');
   });

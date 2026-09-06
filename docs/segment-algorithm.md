@@ -1,5 +1,19 @@
 # 回合选择与剪辑段算法
 
+## 上游：Worker 端回合分段
+
+本文档描述的一切都作用于 Worker 已经产出的回合列表之上。Worker 自身的分段见
+`worker/ttcut_worker/rally_segmenter.py`：逐帧特征（球相对球网的位置、过网次数、
+速度、可见度、弹跳率）经逻辑回归打分，再用两状态 Viterbi 解码，最后加上拟合得到的
+lead-in / lead-out。
+
+因此回合边界**已经**包含一层内边距（`rally_params.py` 中的 `lead_in_seconds` /
+`lead_out_seconds`，按 BetterPlay 的剪辑习惯拟合）。下文的 `pre_roll` / `post_roll`
+是用户导出偏好，与之叠加，两者概念不同，不要合并。
+
+导出端不再按间隔合并回合，因此 Worker 的回合数与导出的片段数现在一一对应。（此前两者
+本就不一致：Worker 会保留相隔仅 0.3 秒的两个回合，而 5 秒分组会把它们并成一段。）
+
 ## 选择
 
 Main 从最近一次经验证的 `AnalysisResultV1` 处理选择。
@@ -10,36 +24,42 @@ Main 从最近一次经验证的 `AnalysisResultV1` 处理选择。
 
 选择前按 ID 精确去重，再按开始时间和稳定 index 排序。当前 `bounce_count` 是弹跳代理，不是实际击球计数。
 
-## 原始 5 秒分组
+## 一回合一片段
 
-对相邻回合计算：
+不再按间隔合并相邻回合。每个回合各自成为一个剪辑段。
 
-```text
-gap = next.start_time_seconds - currentGroup.rawEnd
-```
+此前的规则是间隔小于 5 秒即合并。由于 Worker 输出的回合边界本身已带 lead-in / lead-out，
+再加上导出端的前后扩展，几乎所有间隔都被推过了 5 秒阈值：在实测的一场比赛中，116 个回合被
+合并成 58 个片段，与逐分切分的目标完全相反。
 
-- `gap < 5.0`：合并到当前原始组；
-- `gap >= 5.0`：开始新组；
-- 恰好 5.000 秒不合并。
+## 前后扩展与重叠拆分
 
-比较使用极小浮点容差，确保 4.999 合并而 5.000 分开。
-
-## 前后扩展与二次去重
-
-每个原始组只扩展一次：
+每个回合各自扩展一次：
 
 ```text
 start = max(0, rawStart - preRoll)
-end   = min(videoDuration, rawEnd + 1.0s finalRallyTail + postRoll)
+end   = min(videoDuration, rawEnd + postRoll)
 ```
 
-每个剪辑片段只在组内最后一个回合结束后增加 1 秒固定收尾，再完整应用用户选择的回合后时间；组内较早回合不增加这 1 秒。前置时间仍只允许 1.5、2.5、5 秒，后置仍只允许 0.5、1、2、4 秒。若所需结束时间超过源视频末尾，则直接在源视频末尾结束。若扩展后的下一组 `start <= previous.end`，再次合并，以避免重复画面。
+导出端不再添加固定收尾（`FINAL_RALLY_TAIL_SECONDS` 已为 0）：Worker 的回合边界已经包含
+拟合得到的 lead-out，再加一次即为重复填充。前置时间可选 0、1.5、2.5、5 秒，后置可选
+0、0.5、1、2、4 秒，默认均为 0。若所需结束时间超过源视频末尾，则在源视频末尾结束。
+
+若扩展后与前一段重叠，**按两回合之间真实间隔的中点拆分**，而不是合并：
+
+```text
+boundary = clamp(midpoint(previous.rawEnd, rawStart), previous.rawEnd, rawStart)
+```
+
+这样既不会导出重复画面，也不会把两个不同的分重新粘成一段。边界取真实间隔的中点而非重叠区
+的中点，因此前后扩展设置不同时边界不会随之偏移。（`custom-clips.ts` 拆分的是重叠区本身，
+并另有最短时长约束；前后扩展对称时两者结果一致。）
 
 非法/非有限时间、结束不晚于开始、重复 ID、空结果和无效视频时长均不会启动 FFmpeg。
 
 ## 自定义回合片段
 
-自定义草稿为每个回合建立一个独立片段，不应用原始 5 秒分组。默认值为：
+自定义草稿为每个回合建立一个独立片段，与主导出路径一致。默认值为：
 
 ```text
 start = max(0, rally.start - preRoll)
@@ -65,7 +85,8 @@ end   = min(videoDuration, rally.end + 1.0s finalRallyTail + postRoll)
 
 ## 已覆盖边界
 
-- 4.999、5.000 和大于 5 秒；
+- 相邻回合无论间隔多短都各自成段；
+- 前后扩展造成的重叠按真实间隔中点拆分；
 - 三个连续短间隔；
 - 乱序和重复回合；
 - 视频首尾截断；

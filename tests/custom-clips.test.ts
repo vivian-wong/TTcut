@@ -31,16 +31,16 @@ function analysis(rallies: Rally[] = [rally('rally_001', 1, 10, 12), rally('rall
 }
 
 describe('custom rally clip draft', () => {
-  it('applies configured rolls, the fixed closing second, and source clamping', () => {
+  it('applies configured rolls and source clamping', () => {
     const clips = createCustomClipDraft([rally('rally_001', 1, 1, 2), rally('rally_002', 2, 28, 29.5)], 2.5, 2, 30, 30);
-    expect(clips.map((clip) => [clip.start, clip.end])).toEqual([[0, 5], [25.5, 30]]);
+    expect(clips.map((clip) => [clip.start, clip.end])).toEqual([[0, 4], [25.5, 30]]);
     expect(clips[0]).toMatchObject({ clipId: 'rally_001', source: 'detected', sourceRallyId: 'rally_001' });
   });
 
   it('splits default overlap at its midpoint', () => {
     const clips = createCustomClipDraft([rally('rally_001', 1, 10, 12), rally('rally_002', 2, 14, 16)], 2.5, 2, 30, 30);
-    expect(clips[0]?.end).toBe(13.25);
-    expect(clips[1]?.start).toBe(13.25);
+    expect(clips[0]?.end).toBe(12.75);
+    expect(clips[1]?.start).toBe(12.75);
   });
 
   it('constrains detected handles to selected neighbors and one source frame', () => {

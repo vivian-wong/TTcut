@@ -29,7 +29,7 @@ const base = {
 describe('BlurBall analysis request contracts', () => {
   it('keeps legacy v1 requests valid and defaults their threshold', () => {
     const parsed = analysisRequestSchema.parse({ schema_version: 1, ...base });
-    expect(parsed).toMatchObject({ schema_version: 1, blurball_confidence_threshold: 0.7 });
+    expect(parsed).toMatchObject({ schema_version: 1, blurball_confidence_threshold: 0.5 });
   });
 
   it('accepts full and two-stage v2 configurations', () => {
@@ -74,7 +74,7 @@ describe('BlurBall analysis request contracts', () => {
         profile: 'blurball_v1', component_version: '1.0.0',
         roi: { x: 0, y: 0, width: 1280, height: 720 },
         main_input: { width: 512, height: 288 }, aux_input: null,
-        detection: { confidence_threshold: 0.7, step: 1, maximum_displacement_pixels: 100, landing_region: 'expanded_table' },
+        detection: { confidence_threshold: 0.7, step: 1, maximum_displacement_pixels: 100, landing_region: 'expanded_table', tracking_region: 'table_column', frame_stride: 2 },
         analysis: {
           schema_version: 2,
           mode: 'two_stage', interval_expansion_seconds: 0.75,

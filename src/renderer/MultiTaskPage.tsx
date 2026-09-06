@@ -9,6 +9,8 @@ import {
   ExportWarning,
   TableAnalysis,
   VideoMetadata,
+  type PreRollSeconds,
+  type PostRollSeconds,
 } from '../shared/contracts';
 import type { AppEvent, SelectedVideo } from '../shared/api';
 import { formatTimestamp } from '../domain/time';
@@ -47,8 +49,8 @@ type BatchItem = {
 
 interface MultiTaskPageProps {
   initialVideos: SelectedVideo[];
-  preRoll: 1.5 | 2.5 | 5;
-  postRoll: 0.5 | 1 | 2 | 4;
+  preRoll: PreRollSeconds;
+  postRoll: PostRollSeconds;
   analysisMode?: BlurBallAnalysisMode;
   blurballConfidenceThreshold?: number;
   blurballStage1ConfidenceThreshold?: number;

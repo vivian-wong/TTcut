@@ -1,14 +1,21 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { app } from 'electron';
-import { appSettingsSchema, type AppSettings } from '../shared/contracts';
+import {
+  POST_ROLL_VALUES,
+  PRE_ROLL_VALUES,
+  SETTINGS_VERSION,
+  appSettingsSchema,
+  type AppSettings,
+} from '../shared/contracts';
 
 const defaults: AppSettings = {
   language: 'zh-CN',
   calibration_method: 'automatic',
-  pre_roll_seconds: 2.5,
-  post_roll_seconds: 1,
+  pre_roll_seconds: 0,
+  post_roll_seconds: 0,
   analysis_mode: 'full',
+  settings_version: SETTINGS_VERSION,
 };
 
 function settingsPath(): string {
@@ -26,22 +33,28 @@ async function writeSettings(settings: AppSettings): Promise<void> {
 export async function loadSettings(): Promise<AppSettings> {
   try {
     const raw = JSON.parse(await readFile(settingsPath(), 'utf8')) as Record<string, unknown>;
+    const stale = Number(raw.settings_version ?? 0) < SETTINGS_VERSION;
     const settings = appSettingsSchema.parse({
       language: raw.language === 'en' || raw.language === 'zh-CN' ? raw.language : defaults.language,
       calibration_method: raw.calibration_method === 'automatic' || raw.calibration_method === 'manual'
         ? raw.calibration_method
         : defaults.calibration_method,
-      pre_roll_seconds: [1.5, 2.5, 5].includes(Number(raw.pre_roll_seconds))
-        ? raw.pre_roll_seconds
-        : defaults.pre_roll_seconds,
-      post_roll_seconds: [0.5, 1, 2, 4].includes(Number(raw.post_roll_seconds))
-        ? raw.post_roll_seconds
-        : defaults.post_roll_seconds,
+      // Settings written before version 2 carry rolls that compensated for a worker which
+      // no longer under-pads, so they are reset once rather than carried forward.
+      pre_roll_seconds: stale || !PRE_ROLL_VALUES.includes(Number(raw.pre_roll_seconds) as never)
+        ? defaults.pre_roll_seconds
+        : raw.pre_roll_seconds,
+      post_roll_seconds: stale || !POST_ROLL_VALUES.includes(Number(raw.post_roll_seconds) as never)
+        ? defaults.post_roll_seconds
+        : raw.post_roll_seconds,
       analysis_mode: raw.analysis_mode === 'two_stage' || raw.analysis_mode === 'full'
         ? raw.analysis_mode
         : defaults.analysis_mode,
+      settings_version: SETTINGS_VERSION,
     });
-    if (Object.hasOwn(raw, 'ball_model_profile')) await writeSettings(settings).catch(() => undefined);
+    if (stale || Object.hasOwn(raw, 'ball_model_profile')) {
+      await writeSettings(settings).catch(() => undefined);
+    }
     return settings;
   } catch {
     return { ...defaults };
