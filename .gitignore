@@ -17,14 +17,29 @@ __pycache__/
 resources/models/
 /models/
 *.DS_Store
-*.MOV
 *_ttcut_gt*.json
-*_ttcut_gt*.mp4
 *.egg-info/
 .tasks/
-*.partial.mp4
 .learnings/
 artifacts/dual-ball-ab/
 artifacts/dual-ball-ab-bgr/
 artifacts/dual-ball-ab-refined/
 artifacts/manual-import/
+*.fp
+*.fp.json
+artifacts/rally-cache/
+artifacts/rally-fit/
+
+# Source footage and anything rendered from it. Real match video must not reach GitHub.
+*.mp4
+*.MP4
+*.mov
+*.MOV
+*.m4v
+*.avi
+*.mkv
+*.webm
+
+# Generated review and render outputs
+artifacts/match/
+artifacts/rally-review/
