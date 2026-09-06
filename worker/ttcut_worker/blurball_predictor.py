@@ -12,14 +12,14 @@ import torch
 from .blurball_models import LoadedBlurBall
 from .analysis_intervals import interval_index_for_time
 from .errors import DeviceError, VideoError
-from .roi import AnalysisRoi, model_dimensions
+from .roi import AnalysisRoi, BallColumn, ball_column, model_dimensions
 from .types import TrajectoryPoint
 from .video import FramePacket, StreamingVideoReader, VideoInfo
 
 
 BLURBALL_INPUT_WIDTH = 512
 BLURBALL_INPUT_HEIGHT = 288
-BLURBALL_CONFIDENCE_THRESHOLD = 0.7
+BLURBALL_CONFIDENCE_THRESHOLD = 0.5
 BLURBALL_STEP = 3
 BLURBALL_MAX_DISPLACEMENT_PIXELS = 100.0
 BLURBALL_BATCH_SIZE = 16
@@ -43,6 +43,7 @@ class BlurBallPredictionStats:
     step: int = BLURBALL_STEP
     maximum_displacement_pixels: float = BLURBALL_MAX_DISPLACEMENT_PIXELS
     peak_cuda_memory_bytes: int = 0
+    frame_stride: int = 1
 
 
 @dataclass(frozen=True)
@@ -52,16 +53,26 @@ class _PreparedWindow:
 
 
 class _OnlineTracker:
-    def __init__(self, maximum_displacement_pixels: float):
+    def __init__(
+        self,
+        maximum_displacement_pixels: float,
+        ball_region: BallColumn | None = None,
+    ):
         self.maximum_displacement_pixels = maximum_displacement_pixels
+        self.ball_region = ball_region
         self.previous: tuple[float, float] | None = None
 
     def update(self, detections: Sequence[tuple[float, float, float]]) -> tuple[float, float, float] | None:
         candidates = detections
+        if self.ball_region is not None:
+            candidates = tuple(
+                detection for detection in candidates
+                if self.ball_region.contains(detection[0], detection[1])
+            )
         if self.previous is not None:
             previous_x, previous_y = self.previous
             candidates = tuple(
-                detection for detection in detections
+                detection for detection in candidates
                 if math.hypot(detection[0] - previous_x, detection[1] - previous_y)
                 < self.maximum_displacement_pixels
             )
@@ -209,9 +220,10 @@ class BlurBallPredictor:
         video_path: str | Path,
         progress_callback=None,
         analysis_roi: AnalysisRoi | None = None,
+        frame_stride: int = 1,
     ) -> tuple[list[TrajectoryPoint], VideoInfo, BlurBallPredictionStats]:
         started = time.perf_counter()
-        reader = StreamingVideoReader(video_path)
+        reader = StreamingVideoReader(video_path, frame_stride=frame_stride)
         if analysis_roi is not None and (
             analysis_roi.source_width != reader.info.width
             or analysis_roi.source_height != reader.info.height
@@ -240,7 +252,8 @@ class BlurBallPredictor:
         is_cuda = self.loaded.device.type == "cuda"
         if is_cuda:
             torch.cuda.reset_peak_memory_stats(self.loaded.device)
-        tracker = _OnlineTracker(BLURBALL_MAX_DISPLACEMENT_PIXELS)
+        ball_region = ball_column(analysis_roi) if analysis_roi is not None else None
+        tracker = _OnlineTracker(BLURBALL_MAX_DISPLACEMENT_PIXELS, ball_region)
         points: list[TrajectoryPoint] = []
         windows: list[_PreparedWindow] = []
         packets: list[FramePacket] = []
@@ -301,7 +314,10 @@ class BlurBallPredictor:
                         ).normalized(reader.info.width, reader.info.height))
             windows.clear()
             if progress_callback:
-                progress_callback(len(points), total)
+                progress_callback(
+                    min(total, len(points) * frame_stride) if total else len(points),
+                    total,
+                )
 
         for packet in reader:
             packets.append(packet)
@@ -345,6 +361,7 @@ class BlurBallPredictor:
             peak_cuda_memory_bytes=(
                 int(torch.cuda.max_memory_allocated(self.loaded.device)) if is_cuda else 0
             ),
+            frame_stride=frame_stride,
         )
 
     def predict_intervals(
@@ -354,6 +371,7 @@ class BlurBallPredictor:
         progress_callback=None,
         analysis_roi: AnalysisRoi | None = None,
         confidence_threshold: float | None = None,
+        frame_stride: int = 1,
     ) -> tuple[list[TrajectoryPoint], VideoInfo, BlurBallPredictionStats]:
         """Predict one center-frame result per source frame inside disjoint intervals."""
         threshold = self.confidence_threshold if confidence_threshold is None else confidence_threshold
@@ -373,7 +391,7 @@ class BlurBallPredictor:
             raise ValueError("BlurBall refinement requires at least one interval.")
 
         started = time.perf_counter()
-        reader = StreamingVideoReader(video_path)
+        reader = StreamingVideoReader(video_path, frame_stride=frame_stride)
         if analysis_roi is not None and (
             analysis_roi.source_width != reader.info.width
             or analysis_roi.source_height != reader.info.height
@@ -402,7 +420,8 @@ class BlurBallPredictor:
         is_cuda = self.loaded.device.type == "cuda"
         if is_cuda:
             torch.cuda.reset_peak_memory_stats(self.loaded.device)
-        tracker = _OnlineTracker(BLURBALL_MAX_DISPLACEMENT_PIXELS)
+        ball_region = ball_column(analysis_roi) if analysis_roi is not None else None
+        tracker = _OnlineTracker(BLURBALL_MAX_DISPLACEMENT_PIXELS, ball_region)
         current_interval: int | None = None
         points: list[TrajectoryPoint] = []
         windows: list[_PreparedWindow] = []
@@ -473,7 +492,7 @@ class BlurBallPredictor:
             else:
                 if interval_index != current_interval:
                     run_batch()
-                    tracker = _OnlineTracker(BLURBALL_MAX_DISPLACEMENT_PIXELS)
+                    tracker = _OnlineTracker(BLURBALL_MAX_DISPLACEMENT_PIXELS, ball_region)
                     current_interval = interval_index
                 windows.append(self._window(
                     window_packets,
@@ -486,7 +505,8 @@ class BlurBallPredictor:
                 if len(windows) == self.batch_size:
                     run_batch()
             if progress_callback:
-                progress_callback(center.index + 1, total)
+                position = (center.index + 1) * frame_stride
+                progress_callback(min(total, position) if total else position, total)
 
         first: FramePacket | None = None
         older: FramePacket | None = None
@@ -532,4 +552,5 @@ class BlurBallPredictor:
             peak_cuda_memory_bytes=(
                 int(torch.cuda.max_memory_allocated(self.loaded.device)) if is_cuda else 0
             ),
+            frame_stride=frame_stride,
         )

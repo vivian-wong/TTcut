@@ -1,10 +1,17 @@
 import { z } from 'zod';
 
 export const DEVICE_VALUES = ['auto', 'cuda', 'mps', 'cpu'] as const;
-export const PRE_ROLL_VALUES = [1.5, 2.5, 5] as const;
-export const POST_ROLL_VALUES = [0.5, 1, 2, 4] as const;
+// 0 is the default: the worker already applies the fitted lead-in. Older values are
+// kept so settings.json files written by previous versions still validate.
+// 2: export stopped grouping rallies and stopped adding its own padding.
+export const SETTINGS_VERSION = 2;
+
+export const PRE_ROLL_VALUES = [0, 1.5, 2.5, 5] as const;
+export const POST_ROLL_VALUES = [0, 0.5, 1, 2, 4] as const;
+export type PreRollSeconds = (typeof PRE_ROLL_VALUES)[number];
+export type PostRollSeconds = (typeof POST_ROLL_VALUES)[number];
 export const HIGHLIGHT_VALUES = [3, 5, 7] as const;
-export const BLURBALL_CONFIDENCE_THRESHOLD_DEFAULT = 0.7;
+export const BLURBALL_CONFIDENCE_THRESHOLD_DEFAULT = 0.5;
 export const BLURBALL_STAGE1_CONFIDENCE_THRESHOLD_DEFAULT = 0.3;
 export const BLURBALL_CONFIDENCE_THRESHOLD_MIN = 0.1;
 export const BLURBALL_CONFIDENCE_THRESHOLD_MAX = 0.95;
@@ -16,7 +23,14 @@ const LEGACY_RESULT_MODEL_PROFILES = ['tracknet_v1', 'blurball_v1'] as const;
 
 const finiteNumber = z.number().finite();
 const point = z.tuple([finiteNumber, finiteNumber]);
-const tableSampleLabelSchema = z.enum(['first', '25_percent', '50_percent', '75_percent', 'last']);
+// Analyses recorded before automatic calibration sampled nine frames carry the
+// five-label sequence; the nine-label one is a superset, so both parse.
+export const LEGACY_TABLE_SAMPLE_LABELS = ['first', '25_percent', '50_percent', '75_percent', 'last'] as const;
+export const TABLE_SAMPLE_LABELS = [
+  'first', '12_percent', '25_percent', '37_percent', '50_percent',
+  '62_percent', '75_percent', '87_percent', 'last',
+] as const;
+const tableSampleLabelSchema = z.enum(TABLE_SAMPLE_LABELS);
 const tableKeypointLabelSchema = z.enum([
   'close_left',
   'close_right',
@@ -65,7 +79,7 @@ const fixedTableKeypointSchema = z.discriminatedUnion('valid', [
     keypoint: z.number().int().min(1).max(13),
     label: tableKeypointLabelSchema,
     valid: z.literal(true),
-    valid_candidate_count: z.number().int().min(2).max(5),
+    valid_candidate_count: z.number().int().min(2).max(TABLE_SAMPLE_LABELS.length),
     selected_samples: z.tuple([tableSampleLabelSchema, tableSampleLabelSchema]),
     pair_distance_pixels: finiteNumber.nonnegative(),
     x: finiteNumber,
@@ -94,13 +108,22 @@ export const tableAnalysisSchema = z.object({
     seek_count: z.number().int().nonnegative().optional(),
     copied_frame_count: z.number().int().nonnegative().optional(),
   }).strict(),
-  sampling: z.array(tableSampleSchema).length(5).superRefine((samples, context) => {
-    const expected = ['first', '25_percent', '50_percent', '75_percent', 'last'];
+  sampling: z.array(tableSampleSchema).superRefine((samples, context) => {
+    const expected = samples.length === LEGACY_TABLE_SAMPLE_LABELS.length
+      ? LEGACY_TABLE_SAMPLE_LABELS
+      : TABLE_SAMPLE_LABELS;
+    if (samples.length !== expected.length) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Table samples must be a fixed ${LEGACY_TABLE_SAMPLE_LABELS.length}- or ${TABLE_SAMPLE_LABELS.length}-frame sequence.`,
+      });
+      return;
+    }
     samples.forEach((sample, index) => {
       if (sample.label !== expected[index]) context.addIssue({
         code: z.ZodIssueCode.custom,
         path: [index, 'label'],
-        message: 'Table samples must use the fixed five-frame order.',
+        message: 'Table samples must use the fixed sampling order.',
       });
     });
   }),
@@ -255,6 +278,10 @@ export const analysisResultSchema = z.object({
       step: z.union([z.literal(1), z.literal(3)]),
       maximum_displacement_pixels: finiteNumber.positive(),
       landing_region: z.literal('expanded_table'),
+      // Analyses recorded before the tracker was gated to the table column,
+      // and before high-frame-rate sampling, omit these.
+      tracking_region: z.literal('table_column').optional(),
+      frame_stride: z.number().int().positive().optional(),
     }).strict().optional(),
     analysis: z.object({
       schema_version: z.literal(2),
@@ -267,6 +294,17 @@ export const analysisResultSchema = z.object({
         window_stride: z.union([z.literal(1), z.literal(3)]),
         retained_output: z.enum(['all_window_frames', 'center_frame']),
       }).strict()).min(1),
+      // How the rally list was segmented. Absent on analyses produced before the
+      // feature-based segmenter, and absent when it fell back to bounce-gap grouping.
+      segmentation: z.object({
+        version: z.literal(2),
+        net_axis: z.enum(['length', 'width']),
+        net_geometry_source: z.enum(['keypoints', 'aspect']),
+        min_play_seconds: finiteNumber.nonnegative(),
+        min_gap_seconds: finiteNumber.nonnegative(),
+        lead_in_seconds: finiteNumber.nonnegative(),
+        lead_out_seconds: finiteNumber.nonnegative(),
+      }).strict().optional(),
     }).strict().optional(),
   }).strict().optional(),
 }).strict();
@@ -353,6 +391,8 @@ export const appSettingsSchema = z.object({
   pre_roll_seconds: z.union(PRE_ROLL_VALUES.map((value) => z.literal(value))),
   post_roll_seconds: z.union(POST_ROLL_VALUES.map((value) => z.literal(value))),
   analysis_mode: z.enum(BLURBALL_ANALYSIS_MODE_VALUES).default(BLURBALL_ANALYSIS_MODE_DEFAULT),
+  // Bumped when a default changes in a way that should override a stored preference.
+  settings_version: z.number().int().nonnegative().default(SETTINGS_VERSION),
 }).strict();
 
 export const historySourceSchema = z.object({

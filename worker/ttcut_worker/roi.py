@@ -33,6 +33,72 @@ class AnalysisRoiConfig:
 
 
 @dataclass(frozen=True)
+class BallColumn:
+    """Where a ball can be: over the table, or anywhere straight up from it.
+
+    The expanded table footprint swept vertically to the top of the frame. A
+    detection outside this column is something else in the venue — most often a
+    ball in play on a background table, which the online tracker will otherwise
+    follow through the dead time between rallies.
+    """
+
+    polygon: tuple[tuple[float, float], ...]
+    # The top of the column. 0.0 is the top of the frame; raising it to an
+    # ROI's `y0` would also exclude whatever sits above the ball's reachable
+    # height, such as a background table in the same image column.
+    ceiling_y: float = 0.0
+
+    @property
+    def x0(self) -> float:
+        return min(x for x, _ in self.polygon)
+
+    @property
+    def x1(self) -> float:
+        return max(x for x, _ in self.polygon)
+
+    def lower_bound(self, x: float) -> float | None:
+        """The largest polygon y at this x, i.e. the bottom of the column."""
+        if not math.isfinite(x):
+            return None
+        bound: float | None = None
+        for (first_x, first_y), (second_x, second_y) in zip(
+            self.polygon, (*self.polygon[1:], self.polygon[0]),
+        ):
+            low, high = sorted((first_x, second_x))
+            if not low <= x <= high:
+                continue
+            if math.isclose(first_x, second_x, abs_tol=1e-9):
+                candidate = max(first_y, second_y)
+            else:
+                ratio = (x - first_x) / (second_x - first_x)
+                candidate = first_y + ratio * (second_y - first_y)
+            if math.isfinite(candidate) and (bound is None or candidate > bound):
+                bound = candidate
+        return bound
+
+    def contains(self, x: float, y: float) -> bool:
+        if not math.isfinite(x) or not math.isfinite(y) or y < self.ceiling_y:
+            return False
+        if not self.x0 <= x <= self.x1:
+            return False
+        bound = self.lower_bound(x)
+        return bound is not None and y <= bound
+
+
+def ball_column(roi: "AnalysisRoi", ceiling_y: float = 0.0) -> BallColumn:
+    """Sweep an analysis ROI's projected table footprint up to `ceiling_y`."""
+    if not math.isfinite(ceiling_y) or ceiling_y < 0:
+        raise AnalysisRoiError("The ball column ceiling must be finite and non-negative.")
+    polygon = tuple(
+        (float(x), float(y)) for x, y in roi.projected_polygon
+        if math.isfinite(x) and math.isfinite(y)
+    )
+    if len(polygon) < 3:
+        raise AnalysisRoiError("The projected table footprint has no ball column.")
+    return BallColumn(polygon, float(ceiling_y))
+
+
+@dataclass(frozen=True)
 class AnalysisRoi:
     x0: int
     y0: int

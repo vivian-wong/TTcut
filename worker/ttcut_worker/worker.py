@@ -14,8 +14,11 @@ from .calibration import TableCalibration
 from .errors import InvalidRequestError, ModelResourceError, TableModelResourceError, WorkerError
 from .roi import AnalysisRoiConfig, build_analysis_roi
 from .rallies import group_rallies
+from .rally_params import DEFAULT_RALLY_PARAMS, RECALL_BIASED_RALLY_PARAMS
+from .table_geometry import resolve_net_geometry
 from .request import analysis_config, validate_request
 from .table_analyze import analyze_table
+from .video import analysis_frame_stride
 
 
 def emit(payload: dict) -> None:
@@ -51,6 +54,10 @@ def analyze(request: dict) -> dict:
         calibration = TableCalibration.from_points(
             calibration_value["video_width"], calibration_value["video_height"], calibration_value["points"],
         )
+    # Which table axis the net bisects. None means the geometry cannot be trusted, and
+    # group_rallies falls back to the original bounce-gap grouping rather than segmenting on
+    # a coordinate that may be inverted.
+    net_geometry = resolve_net_geometry(calibration, table_analysis)
     analysis_roi = build_analysis_roi(calibration, AnalysisRoiConfig())
     emit({"type": "progress", "task_id": task_id, "stage": "load_model", "current": 0, "total": 1, "percent": 0.0})
     blurball_path = os.environ.get("TTCUT_BLURBALL_WEIGHTS", "").strip()
@@ -60,6 +67,9 @@ def analyze(request: dict) -> dict:
     emit({"type": "progress", "task_id": task_id, "stage": "load_model", "current": 1, "total": 1, "percent": 100.0})
 
     config = analysis_config(request)
+    # BlurBall's bounce gates are expressed in pixels per analysed frame and are
+    # tuned near 30 fps. High-frame-rate sources are sampled back into that range.
+    frame_stride = analysis_frame_stride(request["video_metadata"]["fps"])
 
     def progress(stage: str):
         def callback(current: int, total: int) -> None:
@@ -79,6 +89,7 @@ def analyze(request: dict) -> dict:
             request["video_path"],
             progress_callback=progress("analysis"),
             analysis_roi=analysis_roi,
+            frame_stride=frame_stride,
         )
         final_threshold = stats.confidence_threshold
         stages = [{
@@ -98,10 +109,17 @@ def analyze(request: dict) -> dict:
             request["video_path"],
             progress_callback=progress("candidate_analysis"),
             analysis_roi=analysis_roi,
+            frame_stride=frame_stride,
         )
         stage1_bounce_frames = detect_blurball_bounce_frames(stage1_points, calibration)
-        stage1_rallies = group_rallies(stage1_bounce_frames, stage1_points)
         duration = float(stage1_info.duration or 0.0)
+        # These rallies exist only to tell stage 2 where to look, so they use the
+        # recall-biased preset: a tighter interval would starve the refinement pass.
+        stage1_rallies = group_rallies(
+            stage1_bounce_frames, stage1_points,
+            calibration=calibration, net_geometry=net_geometry,
+            params=RECALL_BIASED_RALLY_PARAMS, duration_seconds=duration,
+        )
         intervals = expanded_union_intervals(
             stage1_rallies,
             duration,
@@ -134,14 +152,19 @@ def analyze(request: dict) -> dict:
                 progress_callback=progress("refinement_analysis"),
                 analysis_roi=analysis_roi,
                 confidence_threshold=config["stage2_confidence_threshold"],
+                frame_stride=frame_stride,
             )
         else:
             points, info, stats = [], stage1_info, stage1_stats
 
     emit({"type": "progress", "task_id": task_id, "stage": "postprocess", "current": 0, "total": 1, "percent": 0.0})
     bounce_frames = detect_blurball_bounce_frames(points, calibration)
-    rallies = group_rallies(bounce_frames, points)
     duration = float(info.duration or 0.0)
+    rallies = group_rallies(
+        bounce_frames, points,
+        calibration=calibration, net_geometry=net_geometry,
+        params=DEFAULT_RALLY_PARAMS, duration_seconds=duration,
+    )
     points_by_frame = {point.frame: point for point in points}
     bounce_times = sorted({
         round(max(0.0, min(duration, float(point.time))) if duration else max(0.0, float(point.time)), 6)
@@ -174,7 +197,7 @@ def analyze(request: dict) -> dict:
             "video_codec": "unknown",
             "audio_codec": None,
             "container": info.path.suffix.lower().lstrip("."),
-            "frame_count": info.decoded_frame_count,
+            "frame_count": info.source_frame_count or info.decoded_frame_count,
         },
         "rallies": normalized,
         "bounce_times_seconds": bounce_times,
@@ -204,12 +227,26 @@ def analyze(request: dict) -> dict:
                 "step": 1 if config["mode"] == "two_stage" else stats.step,
                 "maximum_displacement_pixels": stats.maximum_displacement_pixels,
                 "landing_region": "expanded_table",
+                "tracking_region": "table_column",
+                "frame_stride": frame_stride,
             },
             "analysis": {
                 "schema_version": 2,
                 "mode": config["mode"],
                 **({"interval_expansion_seconds": expansion_seconds} if expansion_seconds is not None else {}),
                 "stages": stages,
+                # Omitted when the net line could not be resolved, which is also exactly when
+                # group_rallies falls back to bounce-gap grouping -- so its absence records
+                # that the older algorithm produced these rallies.
+                **({"segmentation": {
+                    "version": 2,
+                    "net_axis": net_geometry.axis,
+                    "net_geometry_source": net_geometry.source,
+                    "min_play_seconds": DEFAULT_RALLY_PARAMS.min_play_seconds,
+                    "min_gap_seconds": DEFAULT_RALLY_PARAMS.min_gap_seconds,
+                    "lead_in_seconds": DEFAULT_RALLY_PARAMS.lead_in_seconds,
+                    "lead_out_seconds": DEFAULT_RALLY_PARAMS.lead_out_seconds,
+                }} if net_geometry is not None else {}),
             },
         },
     }

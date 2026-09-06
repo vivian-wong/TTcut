@@ -1,0 +1,435 @@
+{
+  "source": "IMG_4833.MOV",
+  "source_duration_seconds": 1632.622,
+  "source_fps": 60.0,
+  "rallies": [
+    {
+      "rally_start_seconds": 14.3,
+      "rally_end_seconds": 20.633
+    },
+    {
+      "rally_start_seconds": 21.633,
+      "rally_end_seconds": 26.717
+    },
+    {
+      "rally_start_seconds": 32.017,
+      "rally_end_seconds": 37.033
+    },
+    {
+      "rally_start_seconds": 38.433,
+      "rally_end_seconds": 45.717
+    },
+    {
+      "rally_start_seconds": 52.233,
+      "rally_end_seconds": 57.733
+    },
+    {
+      "rally_start_seconds": 62.317,
+      "rally_end_seconds": 67.017
+    },
+    {
+      "rally_start_seconds": 68.017,
+      "rally_end_seconds": 73.717
+    },
+    {
+      "rally_start_seconds": 76.6,
+      "rally_end_seconds": 82.4
+    },
+    {
+      "rally_start_seconds": 89.917,
+      "rally_end_seconds": 102.517
+    },
+    {
+      "rally_start_seconds": 108.517,
+      "rally_end_seconds": 113.817
+    },
+    {
+      "rally_start_seconds": 116.417,
+      "rally_end_seconds": 125.817
+    },
+    {
+      "rally_start_seconds": 130.333,
+      "rally_end_seconds": 136.85
+    },
+    {
+      "rally_start_seconds": 142.617,
+      "rally_end_seconds": 148.217
+    },
+    {
+      "rally_start_seconds": 156.6,
+      "rally_end_seconds": 161.483
+    },
+    {
+      "rally_start_seconds": 165.083,
+      "rally_end_seconds": 169.983
+    },
+    {
+      "rally_start_seconds": 171.45,
+      "rally_end_seconds": 177.65
+    },
+    {
+      "rally_start_seconds": 183.45,
+      "rally_end_seconds": 189.55
+    },
+    {
+      "rally_start_seconds": 191.967,
+      "rally_end_seconds": 197.967
+    },
+    {
+      "rally_start_seconds": 206.567,
+      "rally_end_seconds": 212.65
+    },
+    {
+      "rally_start_seconds": 220.95,
+      "rally_end_seconds": 227.75
+    },
+    {
+      "rally_start_seconds": 239.467,
+      "rally_end_seconds": 244.367
+    },
+    {
+      "rally_start_seconds": 245.35,
+      "rally_end_seconds": 255.367
+    },
+    {
+      "rally_start_seconds": 262.167,
+      "rally_end_seconds": 270.25
+    },
+    {
+      "rally_start_seconds": 280.767,
+      "rally_end_seconds": 287.383
+    },
+    {
+      "rally_start_seconds": 292.083,
+      "rally_end_seconds": 297.683
+    },
+    {
+      "rally_start_seconds": 308.067,
+      "rally_end_seconds": 316.667
+    },
+    {
+      "rally_start_seconds": 322.95,
+      "rally_end_seconds": 328.35
+    },
+    {
+      "rally_start_seconds": 333.567,
+      "rally_end_seconds": 339.867
+    },
+    {
+      "rally_start_seconds": 345.967,
+      "rally_end_seconds": 353.467
+    },
+    {
+      "rally_start_seconds": 361.85,
+      "rally_end_seconds": 369.433
+    },
+    {
+      "rally_start_seconds": 377.55,
+      "rally_end_seconds": 383.45
+    },
+    {
+      "rally_start_seconds": 399.65,
+      "rally_end_seconds": 406.65
+    },
+    {
+      "rally_start_seconds": 415.067,
+      "rally_end_seconds": 420.767
+    },
+    {
+      "rally_start_seconds": 483.95,
+      "rally_end_seconds": 493.667
+    },
+    {
+      "rally_start_seconds": 498.567,
+      "rally_end_seconds": 504.867
+    },
+    {
+      "rally_start_seconds": 513.683,
+      "rally_end_seconds": 521.883
+    },
+    {
+      "rally_start_seconds": 527.35,
+      "rally_end_seconds": 535.65
+    },
+    {
+      "rally_start_seconds": 541.433,
+      "rally_end_seconds": 549.85
+    },
+    {
+      "rally_start_seconds": 556.467,
+      "rally_end_seconds": 564.85
+    },
+    {
+      "rally_start_seconds": 574.433,
+      "rally_end_seconds": 583.233
+    },
+    {
+      "rally_start_seconds": 590.85,
+      "rally_end_seconds": 595.65
+    },
+    {
+      "rally_start_seconds": 605.25,
+      "rally_end_seconds": 612.65
+    },
+    {
+      "rally_start_seconds": 615.567,
+      "rally_end_seconds": 621.683
+    },
+    {
+      "rally_start_seconds": 630.767,
+      "rally_end_seconds": 636.067
+    },
+    {
+      "rally_start_seconds": 640.267,
+      "rally_end_seconds": 646.85
+    },
+    {
+      "rally_start_seconds": 648.95,
+      "rally_end_seconds": 654.65
+    },
+    {
+      "rally_start_seconds": 662.45,
+      "rally_end_seconds": 668.15
+    },
+    {
+      "rally_start_seconds": 674.05,
+      "rally_end_seconds": 678.75
+    },
+    {
+      "rally_start_seconds": 688.25,
+      "rally_end_seconds": 693.667
+    },
+    {
+      "rally_start_seconds": 700.367,
+      "rally_end_seconds": 706.95
+    },
+    {
+      "rally_start_seconds": 714.25,
+      "rally_end_seconds": 724.65
+    },
+    {
+      "rally_start_seconds": 804.617,
+      "rally_end_seconds": 810.717
+    },
+    {
+      "rally_start_seconds": 816.3,
+      "rally_end_seconds": 821.4
+    },
+    {
+      "rally_start_seconds": 828.617,
+      "rally_end_seconds": 837.7
+    },
+    {
+      "rally_start_seconds": 840.1,
+      "rally_end_seconds": 847.717
+    },
+    {
+      "rally_start_seconds": 855.417,
+      "rally_end_seconds": 862.917
+    },
+    {
+      "rally_start_seconds": 868.633,
+      "rally_end_seconds": 873.75
+    },
+    {
+      "rally_start_seconds": 874.333,
+      "rally_end_seconds": 880.117
+    },
+    {
+      "rally_start_seconds": 884.617,
+      "rally_end_seconds": 893.633
+    },
+    {
+      "rally_start_seconds": 896.45,
+      "rally_end_seconds": 902.033
+    },
+    {
+      "rally_start_seconds": 908.417,
+      "rally_end_seconds": 915.717
+    },
+    {
+      "rally_start_seconds": 920.317,
+      "rally_end_seconds": 931.017
+    },
+    {
+      "rally_start_seconds": 939.333,
+      "rally_end_seconds": 949.95
+    },
+    {
+      "rally_start_seconds": 956.45,
+      "rally_end_seconds": 962.65
+    },
+    {
+      "rally_start_seconds": 971.967,
+      "rally_end_seconds": 977.767
+    },
+    {
+      "rally_start_seconds": 979.967,
+      "rally_end_seconds": 984.767
+    },
+    {
+      "rally_start_seconds": 992.75,
+      "rally_end_seconds": 999.85
+    },
+    {
+      "rally_start_seconds": 1003.35,
+      "rally_end_seconds": 1010.55
+    },
+    {
+      "rally_start_seconds": 1034.95,
+      "rally_end_seconds": 1040.967
+    },
+    {
+      "rally_start_seconds": 1051.267,
+      "rally_end_seconds": 1056.45
+    },
+    {
+      "rally_start_seconds": 1067.733,
+      "rally_end_seconds": 1072.733
+    },
+    {
+      "rally_start_seconds": 1077.95,
+      "rally_end_seconds": 1083.75
+    },
+    {
+      "rally_start_seconds": 1095.233,
+      "rally_end_seconds": 1100.633
+    },
+    {
+      "rally_start_seconds": 1107.533,
+      "rally_end_seconds": 1113.833
+    },
+    {
+      "rally_start_seconds": 1153.233,
+      "rally_end_seconds": 1160.933
+    },
+    {
+      "rally_start_seconds": 1165.617,
+      "rally_end_seconds": 1171.533
+    },
+    {
+      "rally_start_seconds": 1176.367,
+      "rally_end_seconds": 1180.783
+    },
+    {
+      "rally_start_seconds": 1181.683,
+      "rally_end_seconds": 1187.867
+    },
+    {
+      "rally_start_seconds": 1190.567,
+      "rally_end_seconds": 1198.067
+    },
+    {
+      "rally_start_seconds": 1202.55,
+      "rally_end_seconds": 1210.75
+    },
+    {
+      "rally_start_seconds": 1215.267,
+      "rally_end_seconds": 1220.983
+    },
+    {
+      "rally_start_seconds": 1221.467,
+      "rally_end_seconds": 1226.75
+    },
+    {
+      "rally_start_seconds": 1231.35,
+      "rally_end_seconds": 1238.75
+    },
+    {
+      "rally_start_seconds": 1243.35,
+      "rally_end_seconds": 1248.55
+    },
+    {
+      "rally_start_seconds": 1254.667,
+      "rally_end_seconds": 1260.867
+    },
+    {
+      "rally_start_seconds": 1265.45,
+      "rally_end_seconds": 1271.533
+    },
+    {
+      "rally_start_seconds": 1277.633,
+      "rally_end_seconds": 1284.717
+    },
+    {
+      "rally_start_seconds": 1286.933,
+      "rally_end_seconds": 1293.633
+    },
+    {
+      "rally_start_seconds": 1332.633,
+      "rally_end_seconds": 1339.05
+    },
+    {
+      "rally_start_seconds": 1343.35,
+      "rally_end_seconds": 1348.55
+    },
+    {
+      "rally_start_seconds": 1353.367,
+      "rally_end_seconds": 1360.067
+    },
+    {
+      "rally_start_seconds": 1364.667,
+      "rally_end_seconds": 1369.867
+    },
+    {
+      "rally_start_seconds": 1374.35,
+      "rally_end_seconds": 1378.75
+    },
+    {
+      "rally_start_seconds": 1380.033,
+      "rally_end_seconds": 1384.733
+    },
+    {
+      "rally_start_seconds": 1391.633,
+      "rally_end_seconds": 1401.833
+    },
+    {
+      "rally_start_seconds": 1411.617,
+      "rally_end_seconds": 1418.417
+    },
+    {
+      "rally_start_seconds": 1428.933,
+      "rally_end_seconds": 1433.733
+    },
+    {
+      "rally_start_seconds": 1437.333,
+      "rally_end_seconds": 1444.633
+    },
+    {
+      "rally_start_seconds": 1464.1,
+      "rally_end_seconds": 1473.683
+    },
+    {
+      "rally_start_seconds": 1476.083,
+      "rally_end_seconds": 1481.9
+    },
+    {
+      "rally_start_seconds": 1489.3,
+      "rally_end_seconds": 1497.4
+    },
+    {
+      "rally_start_seconds": 1507.017,
+      "rally_end_seconds": 1513.017
+    },
+    {
+      "rally_start_seconds": 1521.0,
+      "rally_end_seconds": 1528.7
+    },
+    {
+      "rally_start_seconds": 1533.017,
+      "rally_end_seconds": 1539.517
+    },
+    {
+      "rally_start_seconds": 1550.0,
+      "rally_end_seconds": 1560.8
+    },
+    {
+      "rally_start_seconds": 1580.4,
+      "rally_end_seconds": 1589.5
+    },
+    {
+      "rally_start_seconds": 1595.5,
+      "rally_end_seconds": 1599.9
+    }
+  ]
+}

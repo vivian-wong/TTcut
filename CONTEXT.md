@@ -28,7 +28,9 @@ center-frame timestamp belongs to one of these intervals.
 
 The Bounce Event Times, Rally records, and Board Counts returned to the UI. In
 two-stage mode all three are computed only from the stage-two trajectory; if
-stage one produces no Candidate Rally, the final result is empty.
+stage one produces no Candidate Rally, the final result is empty. The segmenter
+falls back to bounce-gap grouping whenever it yields nothing but bounces were
+detected, so this emptiness now means the bounce detector found nothing either.
 
 ## Ball Model Profile
 
@@ -46,7 +48,8 @@ and Analysis ROI. TrackNet and BlurBall keep the 1.25× ROI sampling policy.
 ## Board Count
 
 For a detected Rally, the displayed `bounce_count`: the number of detected
-table bounces in that Rally at analysis time. For a Manual Rally Clip, it is
+table bounces in that Rally at analysis time, reported as at least 1 even when
+the bounce detector found none inside the segmented interval. For a Manual Rally Clip, it is
 the number of Bounce Event Times inside its current `[start, end)` interval;
 it is unavailable for legacy analyses that did not retain those times. It is
 not a count of racket contacts.
@@ -57,6 +60,12 @@ _Avoid_: stroke count, paddle-hit count
 A detected interval in an `AnalysisResultV1`, identified by a stable rally ID
 and bounded by its analyzed start and end times. Rally boundaries describe the
 detected exchange; they are not necessarily final export boundaries.
+
+Boundaries are the stretch during which the ball is in play, plus a fitted
+lead-in and lead-out. Before the feature-based segmenter a Rally ran from its
+first detected table bounce to its last, which both started late and ended
+early. Analyses carrying `model_provenance.analysis.segmentation` used the
+segmenter; ones without it used the older bounce-gap grouping.
 
 ## Custom Rally Clip
 

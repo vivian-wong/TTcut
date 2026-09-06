@@ -21,7 +21,10 @@ from .device import resolve_device
 from .table_model import FixedTableModel
 
 
-SAMPLE_LABELS = ("first", "25_percent", "50_percent", "75_percent", "last")
+SAMPLE_LABELS = (
+    "first", "12_percent", "25_percent", "37_percent", "50_percent",
+    "62_percent", "75_percent", "87_percent", "last",
+)
 KEYPOINT_LABELS = (
     "close_left",
     "close_right",
@@ -40,11 +43,18 @@ KEYPOINT_LABELS = (
 CORNER_INDICES = (0, 1, 4, 5)
 MODEL_SIZE = (1600, 896)
 KEYPOINT_THRESHOLD = 0.1
+# Two samples of a static table must agree. Without a ceiling the coherent-pair
+# search accepts the least-bad pair even when both samples are wrong, which
+# silently hands the analysis a table quadrilateral that is not the table.
+MAX_COHERENT_CORNER_DRIFT_RATIO = 0.02
+# A projected rectangle foreshortens, but opposite edges of a real table never
+# differ by this much in a usable camera position.
+MAX_OPPOSITE_EDGE_RATIO = 3.0
 MEAN = np.asarray([0.485, 0.456, 0.406], dtype=np.float32)
 STD = np.asarray([0.229, 0.224, 0.225], dtype=np.float32)
 
 ProgressCallback = Callable[[str, int, int], None]
-SAMPLE_RATIOS = (0.0, 0.25, 0.5, 0.75, 1.0)
+SAMPLE_RATIOS = (0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0)
 MAX_SEEK_FORWARD_SECONDS = 10.0
 
 
@@ -397,7 +407,32 @@ def _select_coherent_corner_pair(predictions, width: int, height: int) -> tuple[
             distance = float(np.linalg.norm(candidates[first_index][1] - candidates[second_index][1], axis=1).sum())
             if best is None or distance < best[0]:
                 best = (distance, candidates[first_index][0], candidates[second_index][0])
+    budget = len(CORNER_INDICES) * MAX_COHERENT_CORNER_DRIFT_RATIO * math.hypot(width, height)
+    if best[0] > budget:
+        raise AutoCalibrationError(
+            "Automatic calibration samples disagreed about the table corners "
+            f"({best[0]:.0f} pixels of drift against a {budget:.0f} pixel budget).",
+        )
     return best[1], best[2]
+
+
+def _validate_table_geometry(calibration: TableCalibration) -> None:
+    """Reject a quadrilateral that cannot be one table seen from one camera."""
+
+    top_left, top_right, bottom_right, bottom_left = (
+        np.asarray(point, dtype=np.float64) for point in calibration.points
+    )
+    pairs = (
+        ("length", np.linalg.norm(top_right - top_left), np.linalg.norm(bottom_right - bottom_left)),
+        ("width", np.linalg.norm(bottom_left - top_left), np.linalg.norm(bottom_right - top_right)),
+    )
+    for name, first, second in pairs:
+        shorter, longer = sorted((float(first), float(second)))
+        if shorter <= 0 or longer / shorter > MAX_OPPOSITE_EDGE_RATIO:
+            raise AutoCalibrationError(
+                f"Automatic calibration produced implausible table {name} edges "
+                f"({longer:.0f} against {shorter:.0f} pixels).",
+            )
 
 
 def _serializable_prediction(prediction):
@@ -471,6 +506,7 @@ def analyze_table(
             raise AutoCalibrationError("Automatic calibration could not identify all four table corners.")
         points = _order_corners(fixed_points)
         calibration = TableCalibration.from_points(video_info["width"], video_info["height"], points)
+        _validate_table_geometry(calibration)
     except AutoCalibrationError:
         raise
     except CalibrationError as exc:

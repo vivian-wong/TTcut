@@ -179,7 +179,7 @@ def test_worker_uses_requested_blurball_threshold_and_records_it(monkeypatch):
             captured["loaded"] = loaded
             captured["confidence_threshold"] = confidence_threshold
 
-        def predict(self, video_path, progress_callback=None, analysis_roi=None):
+        def predict(self, video_path, progress_callback=None, analysis_roi=None, frame_stride=1):
             captured["roi"] = analysis_roi
             points = [TrajectoryPoint(i, i * 0.1, 1, 640, 360, "blurball", 1.0) for i in range(6)]
             return points, VideoInfo(Path(video_path), 1280, 720, 10.0, 6, 6, 0.6), SimpleNamespace(
@@ -207,6 +207,7 @@ def test_worker_uses_requested_blurball_threshold_and_records_it(monkeypatch):
     assert result["model_provenance"]["detection"] == {
         "confidence_threshold": 0.55, "step": 3,
         "maximum_displacement_pixels": 100.0, "landing_region": "expanded_table",
+        "tracking_region": "table_column", "frame_stride": 1,
     }
 
 
@@ -218,7 +219,7 @@ def test_worker_two_stage_uses_separate_thresholds_and_only_refinement_results(m
             captured.setdefault("thresholds", []).append(confidence_threshold)
             self.confidence_threshold = confidence_threshold
 
-        def predict(self, video_path, progress_callback=None, analysis_roi=None):
+        def predict(self, video_path, progress_callback=None, analysis_roi=None, frame_stride=1):
             captured["predict"].append(self.confidence_threshold)
             points = [point(0, 1.0), point(1, 2.0), point(2, 3.0), point(3, 4.0)]
             return points, VideoInfo(Path(video_path), 1280, 720, 1.0, 4, 4, 5.0), SimpleNamespace(
@@ -226,7 +227,7 @@ def test_worker_two_stage_uses_separate_thresholds_and_only_refinement_results(m
                 step=3, maximum_displacement_pixels=100.0,
             )
 
-        def predict_intervals(self, video_path, intervals, progress_callback=None, analysis_roi=None, confidence_threshold=None):
+        def predict_intervals(self, video_path, intervals, progress_callback=None, analysis_roi=None, confidence_threshold=None, frame_stride=1):
             captured["predict_intervals"].append((tuple(intervals), confidence_threshold))
             points = [point(1, 2.0), point(2, 3.0)]
             return points, VideoInfo(Path(video_path), 1280, 720, 1.0, 4, 4, 5.0), SimpleNamespace(
@@ -267,7 +268,7 @@ def test_worker_two_stage_with_no_candidate_rallies_returns_empty_result(monkeyp
         def __init__(self, loaded, confidence_threshold=0.7):
             self.confidence_threshold = confidence_threshold
 
-        def predict(self, video_path, progress_callback=None, analysis_roi=None):
+        def predict(self, video_path, progress_callback=None, analysis_roi=None, frame_stride=1):
             points = [point(0, 1.0), point(1, 2.0)]
             return points, VideoInfo(Path(video_path), 1280, 720, 1.0, 2, 2, 3.0), SimpleNamespace(
                 model_width=512, model_height=288, confidence_threshold=self.confidence_threshold,
@@ -297,3 +298,39 @@ def test_worker_two_stage_with_no_candidate_rallies_returns_empty_result(monkeyp
     assert calls["refine"] == 0
     assert result["bounce_times_seconds"] == []
     assert result["rallies"] == []
+
+
+def test_worker_records_how_the_rallies_were_segmented(monkeypatch):
+    """A real result must carry segmentation provenance matching the strict zod schema."""
+    from ttcut_worker.rally_params import DEFAULT_RALLY_PARAMS
+
+    class FakeBlurBallPredictor:
+        def __init__(self, loaded, confidence_threshold=0.5):
+            self.confidence_threshold = confidence_threshold
+
+        def predict(self, video_path, progress_callback=None, analysis_roi=None, frame_stride=1):
+            points = [point(index, index * 0.5) for index in range(4)]
+            return points, VideoInfo(Path(video_path), 1280, 720, 30.0, 4, 4, 10.0), SimpleNamespace(
+                model_width=512, model_height=288, confidence_threshold=self.confidence_threshold,
+                step=3, maximum_displacement_pixels=100.0,
+            )
+
+    monkeypatch.setenv("TTCUT_BLURBALL_WEIGHTS", "blurball.pt")
+    monkeypatch.setattr("ttcut_worker.worker.load_blurball",
+                        lambda path, device: SimpleNamespace(component_version="1.0.0"))
+    monkeypatch.setattr("ttcut_worker.worker.BlurBallPredictor", FakeBlurBallPredictor)
+    monkeypatch.setattr("ttcut_worker.worker.detect_blurball_bounce_frames",
+                        lambda points, calibration: [0, 3])
+
+    result = analyze(valid_request())
+    segmentation = result["model_provenance"]["analysis"]["segmentation"]
+    assert segmentation["version"] == 2
+    assert segmentation["net_axis"] in ("length", "width")
+    assert segmentation["net_geometry_source"] in ("keypoints", "aspect")
+    assert segmentation["lead_in_seconds"] == DEFAULT_RALLY_PARAMS.lead_in_seconds
+    assert segmentation["lead_out_seconds"] == DEFAULT_RALLY_PARAMS.lead_out_seconds
+    # every declared key is in the contract, and no extra key is emitted (the schema is strict)
+    assert set(segmentation) == {
+        "version", "net_axis", "net_geometry_source",
+        "min_play_seconds", "min_gap_seconds", "lead_in_seconds", "lead_out_seconds",
+    }

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import dataclass
 from typing import Mapping, Sequence
@@ -83,7 +84,7 @@ class TableCalibration:
         if top_y >= bottom_y or left_x >= right_x:
             raise CalibrationError("Point order must be top-left, top-right, bottom-right, bottom-left.")
 
-    @property
+    @functools.cached_property
     def homography(self):
         import cv2
 
@@ -94,7 +95,7 @@ class TableCalibration:
         ], dtype=np.float32)
         return cv2.getPerspectiveTransform(source, target)
 
-    @property
+    @functools.cached_property
     def inverse_homography(self):
         import cv2
 
@@ -111,6 +112,17 @@ class TableCalibration:
         point = np.asarray([[[float(x), float(y)]]], dtype=np.float32)
         mapped = cv2.perspectiveTransform(point, self.homography)[0, 0]
         return float(mapped[0]), float(mapped[1])
+
+    def image_to_table_array(self, xs, ys):
+        """Vectorised `image_to_table`, for converting a whole trajectory at once."""
+        import cv2
+
+        points = np.stack([np.asarray(xs, dtype=np.float32),
+                           np.asarray(ys, dtype=np.float32)], axis=-1)
+        if points.size == 0:
+            return np.empty(0, dtype=np.float64), np.empty(0, dtype=np.float64)
+        mapped = cv2.perspectiveTransform(points.reshape(1, -1, 2), self.homography)[0]
+        return mapped[:, 0].astype(np.float64), mapped[:, 1].astype(np.float64)
 
     def table_to_image(self, x: float, y: float) -> tuple[float, float]:
         import cv2

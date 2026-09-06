@@ -58,7 +58,8 @@ def test_bundled_blurball_loads_and_runs_on_cpu():
 
 def test_cpu_predictor_uses_bounded_batch_and_skips_cuda_calls(monkeypatch):
     class FakeReader:
-        def __init__(self, value):
+        def __init__(self, value, frame_stride: int = 1):
+            self.frame_stride = frame_stride
             self.info = VideoInfo(Path(value), 96, 64, 30.0, 3, None, 0.1)
 
         def __iter__(self):
@@ -102,7 +103,8 @@ def test_cpu_predictor_uses_bounded_batch_and_skips_cuda_calls(monkeypatch):
 
 def test_interval_predictor_keeps_only_center_frames_and_resets_gaps(monkeypatch):
     class FakeReader:
-        def __init__(self, value):
+        def __init__(self, value, frame_stride: int = 1):
+            self.frame_stride = frame_stride
             self.info = VideoInfo(Path(value), 96, 64, 30.0, 5, None, 5 / 30)
 
         def __iter__(self):
@@ -140,7 +142,7 @@ def test_interval_predictor_keeps_only_center_frames_and_resets_gaps(monkeypatch
 
 
 def test_fixed_blurball_parameters_match_product_contract():
-    assert BLURBALL_CONFIDENCE_THRESHOLD == 0.7
+    assert BLURBALL_CONFIDENCE_THRESHOLD == 0.5
     assert BLURBALL_STEP == 3
     assert BLURBALL_MAX_DISPLACEMENT_PIXELS == 100.0
 
@@ -168,9 +170,9 @@ def test_affine_decode_maps_weighted_blob_back_to_roi_coordinates():
 def test_affine_decode_uses_the_requested_confidence_threshold():
     _, inverse = _affine_transforms(512, 288)
     heatmap = np.zeros((288, 512), dtype=np.float32)
-    heatmap[100, 200] = 0.6
+    heatmap[100, 200] = 0.4
     assert _decode_heatmap(heatmap, inverse, 0, 0) == ()
-    assert len(_decode_heatmap(heatmap, inverse, 0, 0, confidence_threshold=0.55)) == 1
+    assert len(_decode_heatmap(heatmap, inverse, 0, 0, confidence_threshold=0.35)) == 1
 
 
 def test_blurball_bounce_uses_ttcut_expanded_table_region_and_interval():
