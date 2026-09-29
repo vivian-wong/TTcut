@@ -109,6 +109,7 @@ export interface TTcutApi {
   cancelTask(taskId: string): Promise<void>;
   onTaskEvent(listener: (event: AppEvent) => void): () => void;
   revealOutput(path: string): Promise<void>;
+  burnScoreOverlay(request: ScoreOverlayRequest): Promise<ScoreOverlayResult>;
   openOutputDirectory(path: string): Promise<void>;
   revealLogs(): Promise<void>;
   openLicenses(): Promise<void>;
@@ -124,3 +125,11 @@ export interface TTcutApi {
   shutdownSystem(): Promise<void>;
   onCloseRequested(listener: () => void): () => void;
 }
+
+/** Burn the score tally into an exported video: one transparent full-frame PNG per state. */
+export type ScoreOverlayRequest = {
+  sourcePath: string;
+  blank: string;                                          // base64 PNG, fully transparent
+  frames: { start: number; end: number; png: string }[];  // output-video seconds, base64 PNG
+};
+export type ScoreOverlayResult = { outputPath: string; outputName: string; mediaUrl: string };

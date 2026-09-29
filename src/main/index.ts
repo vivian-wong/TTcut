@@ -1,3 +1,4 @@
+import { burnScoreOverlay, scoreOverlayRequestSchema } from './score-overlay';
 import path from 'node:path';
 import { stat, writeFile } from 'node:fs/promises';
 import {
@@ -263,6 +264,9 @@ function registerIpc(): void {
   ipcMain.handle(IPC.taskCancel, (_event, taskId: unknown) => {
     if (typeof taskId !== 'string') throw new Error('INVALID_REQUEST');
     return cancelTask(taskId, 'user');
+  });
+  ipcMain.handle(IPC.scoreOverlayBurn, async (_event, value: unknown) => {
+    return burnScoreOverlay(scoreOverlayRequestSchema.parse(value));
   });
   ipcMain.handle(IPC.outputReveal, async (_event, value: unknown) => {
     if (typeof value !== 'string') throw new Error('INVALID_REQUEST');

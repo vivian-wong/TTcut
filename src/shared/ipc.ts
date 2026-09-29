@@ -23,6 +23,7 @@ export const IPC = {
   taskEvent: 'task:event',
   mediaRegister: 'media:register',
   outputReveal: 'output:reveal',
+  scoreOverlayBurn: 'score-overlay:burn',
   outputDirectoryOpen: 'output:directory-open',
   windowMinimize: 'window:minimize',
   windowToggleMaximize: 'window:toggle-maximize',
