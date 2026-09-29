@@ -3,12 +3,14 @@ import type { SelectedVideo } from '../shared/api';
 import type { AnalysisResultV1, ExportRequest } from '../shared/contracts';
 import {
   createManualCustomClip,
+  createManualCustomClipRange,
   deleteCustomClip,
   resizeCustomClip,
   setCustomClipSelected,
   type CustomRallyClip,
 } from '../domain/custom-clips';
 import { CustomTimeline, type TimelineToolMode } from './CustomTimeline';
+import { DEFAULT_REMOVAL_REASON, type RemovalReason } from '../domain/review-labels';
 import { interpolate, type Messages } from './i18n';
 
 export function formatCustomClipTime(seconds: number): string {
@@ -116,6 +118,8 @@ export function CustomCutPage({
   onExport,
   flags,
   scorePanel,
+  reasons,
+  onReasonChange,
 }: {
   video: SelectedVideo;
   analysis: AnalysisResultV1;
@@ -130,6 +134,9 @@ export function CustomCutPage({
   /** Clips to look at first: not a point by the score, or low confidence. */
   flags?: ReadonlyMap<string, 'not-point' | 'check'>;
   scorePanel?: ReactNode;
+  /** Why the operator removed each unchecked clip, kept as training labels. */
+  reasons?: ReadonlyMap<string, RemovalReason>;
+  onReasonChange?: (clipId: string, reason: RemovalReason) => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const rallyScrollRef = useRef<HTMLDivElement>(null);
@@ -140,6 +147,8 @@ export function CustomCutPage({
   const [exportOptionsOpen, setExportOptionsOpen] = useState(false);
   const selectedCount = clips.filter((clip) => clip.selected).length;
   const [flaggedFirst, setFlaggedFirst] = useState(false);
+  // M marks where a rally starts at the playhead; pressing it again ends the rally there
+  const [pendingMark, setPendingMark] = useState<number | null>(null);
   const flaggedCount = clips.filter((clip) => flags?.has(clip.clipId)).length;
   const shownClips = flaggedFirst && flags
     ? [...clips].sort((a, b) => rank(flags.get(a.clipId)) - rank(flags.get(b.clipId)) || a.start - b.start)
@@ -180,6 +189,40 @@ export function CustomCutPage({
     event.preventDefault();
     togglePlayback();
   }, [togglePlayback]);
+
+  const addManualRange = useCallback((from: number, to: number) => {
+    const clipId = manualClipId();
+    if (!clipId) return false;
+    const nextClips = createManualCustomClipRange(
+      clips, clipId, from, to, analysis.video.duration_seconds, analysis.bounce_times_seconds);
+    if (!nextClips) return false;
+    onClipsChange(nextClips);
+    return true;
+  }, [analysis.bounce_times_seconds, analysis.video.duration_seconds, clips, onClipsChange]);
+
+  useEffect(() => {
+    const handleMarkKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (event.key === 'Escape' && pendingMark !== null) {
+        event.preventDefault();
+        setPendingMark(null);
+        return;
+      }
+      if (event.key !== 'm' && event.key !== 'M') return;
+      event.preventDefault();
+      const now = videoRef.current?.currentTime ?? currentTime;
+      if (pendingMark === null) {
+        setPendingMark(now);
+        return;
+      }
+      addManualRange(pendingMark, now);
+      setPendingMark(null);
+    };
+    window.addEventListener('keydown', handleMarkKey);
+    return () => window.removeEventListener('keydown', handleMarkKey);
+  }, [addManualRange, currentTime, pendingMark]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -260,6 +303,16 @@ export function CustomCutPage({
                   </td>
                   <td colSpan={3}>
                     <div className="custom-rally-meta"><strong>{translations.rally} {clip.rallyIndex}</strong>{flags?.get(clip.clipId) && <em className={`clip-flag clip-flag-${flags.get(clip.clipId)}`}>{flags.get(clip.clipId) === 'not-point' ? translations.flagNotPoint : translations.flagCheck}</em>}<span title={clip.bounceCount === null ? translations.manualBounceUnavailable : undefined}>{translations.strokes} {clip.bounceCount ?? '—'}</span></div>
+                    {!clip.selected && clip.source === 'detected' && onReasonChange && (
+                      <label className="removal-reason" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+                        <span>{translations.removalReason}</span>
+                        <select aria-label={`${translations.removalReason} ${translations.rally} ${clip.rallyIndex}`} value={reasons?.get(clip.clipId) ?? DEFAULT_REMOVAL_REASON} onChange={(event) => onReasonChange(clip.clipId, event.currentTarget.value as RemovalReason)}>
+                          <option value="handed_back">{translations.reasonHandedBack}</option>
+                          <option value="let">{translations.reasonLet}</option>
+                          <option value="other">{translations.reasonOther}</option>
+                        </select>
+                      </label>
+                    )}
                     <div className="custom-rally-times"><span>{formatCustomClipTime(clip.start)}</span><div className="custom-rally-duration"><strong>{formatCustomClipDuration(clip.start, clip.end)}</strong><i /></div><span>{formatCustomClipTime(clip.end)}</span></div>
                   </td>
                 </tr>
@@ -274,7 +327,7 @@ export function CustomCutPage({
             <video ref={videoRef} src={video.mediaUrl} controls={false} preload="metadata" playsInline tabIndex={0} aria-label={translations.togglePlayback} onClick={togglePlayback} onKeyDown={handleVideoKeyDown} onLoadedMetadata={(event) => { event.currentTarget.currentTime = 0; setCurrentTime(0); }} onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)} onSeeked={(event) => setCurrentTime(event.currentTarget.currentTime)} />
           </div></div>
 
-          <CustomTimeline clips={clips} duration={analysis.video.duration_seconds} fps={analysis.video.fps} currentTime={currentTime} timelineLabel={translations.timeline} resizeStartLabel={translations.resizeStart} resizeEndLabel={translations.resizeEnd} toolMode={toolMode} onSeek={seek} onPlayClip={playClip} onAddAt={addManualAt} onDeleteClip={(clipId) => onClipsChange(deleteCustomClip(clips, clipId))} onResize={(clipId, edge, time) => {
+          <CustomTimeline clips={clips} duration={analysis.video.duration_seconds} fps={analysis.video.fps} currentTime={currentTime} timelineLabel={translations.timeline} resizeStartLabel={translations.resizeStart} resizeEndLabel={translations.resizeEnd} toolMode={toolMode} onSeek={seek} onPlayClip={playClip} onAddAt={addManualAt} onAddRange={addManualRange} pendingMark={pendingMark} zoomLabels={{ zoomIn: translations.zoomIn, zoomOut: translations.zoomOut, fit: translations.zoomFit }} onDeleteClip={(clipId) => onClipsChange(deleteCustomClip(clips, clipId))} onResize={(clipId, edge, time) => {
             const nextClips = resizeCustomClip(clips, clipId, edge, time, analysis.video.duration_seconds, analysis.video.fps, analysis.bounce_times_seconds);
             onClipsChange(nextClips);
             const resized = nextClips.find((clip) => clip.clipId === clipId);
@@ -282,6 +335,7 @@ export function CustomCutPage({
           }} />
 
           <div className="custom-timeline-actions">
+            <p className="timeline-shortcuts">{pendingMark === null ? translations.markHint : translations.markPending}</p>
             <div className="timeline-tool-buttons" role="group" aria-label={translations.timelineTools}>
               <button className={`timeline-tool${toolMode === 'add' ? ' is-active' : ''}`} type="button" aria-label={translations.addManualRally} title={translations.addManualRally} aria-pressed={toolMode === 'add'} onClick={() => toggleTool('add')}><PlusIcon /></button>
               <button className={`timeline-tool${toolMode === 'delete' ? ' is-active' : ''}`} type="button" aria-label={translations.deleteRally} title={translations.deleteRally} aria-pressed={toolMode === 'delete'} onClick={() => toggleTool('delete')}><TrashIcon /></button>

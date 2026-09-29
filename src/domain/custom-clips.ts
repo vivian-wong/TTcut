@@ -140,6 +140,45 @@ export function createManualCustomClip(
   if (!clipId || !Number.isFinite(start) || start < 0 || end > videoDuration + EPSILON || overlapsRange(clips, start, end)) {
     return null;
   }
+  return withManualClip(clips, clipId, start, end, bounceTimesSeconds);
+}
+
+/** Shortest range a drag or a pair of marks turns into a clip. */
+export const MIN_MANUAL_CLIP_SECONDS = 0.3;
+
+/**
+ * A manual clip over [from, to], in either order. Where it runs into an existing clip it
+ * stops at that clip's edge, so a drag or a pair of marks across a neighbour still works.
+ * Null when the start falls inside a clip or too little room is left.
+ */
+export function createManualCustomClipRange(
+  clips: readonly CustomRallyClip[],
+  clipId: string,
+  from: number,
+  to: number,
+  videoDuration: number,
+  bounceTimesSeconds: readonly number[] | undefined,
+): CustomRallyClip[] | null {
+  if (!clipId || !Number.isFinite(from) || !Number.isFinite(to)) return null;
+  const anchor = Math.max(0, Math.min(videoDuration, from));
+  const reach = Math.max(0, Math.min(videoDuration, to));
+  if (clips.some((clip) => anchor > clip.start + EPSILON && anchor < clip.end - EPSILON)) return null;
+  // the free gap around the anchor
+  const before = Math.max(0, ...clips.filter((clip) => clip.end <= anchor + EPSILON).map((clip) => clip.end));
+  const after = Math.min(videoDuration, ...clips.filter((clip) => clip.start >= anchor - EPSILON).map((clip) => clip.start));
+  const start = seconds(Math.max(before, Math.min(anchor, reach)));
+  const end = seconds(Math.min(after, Math.max(anchor, reach)));
+  if (end - start < MIN_MANUAL_CLIP_SECONDS - EPSILON || overlapsRange(clips, start, end)) return null;
+  return withManualClip(clips, clipId, start, end, bounceTimesSeconds);
+}
+
+function withManualClip(
+  clips: readonly CustomRallyClip[],
+  clipId: string,
+  start: number,
+  end: number,
+  bounceTimesSeconds: readonly number[] | undefined,
+): CustomRallyClip[] {
   const next = [
     ...clips.map((clip) => ({ ...clip })),
     {

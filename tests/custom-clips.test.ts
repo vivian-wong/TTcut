@@ -138,3 +138,21 @@ describe('custom export validation', () => {
     });
   });
 });
+
+describe('createManualCustomClipRange', () => {
+  const clip = (clipId: string, start: number, end: number): import('../src/domain/custom-clips').CustomRallyClip => ({
+    clipId, source: 'detected', sourceRallyId: clipId, rallyIndex: 1, bounceCount: 3,
+    defaultStart: start, defaultEnd: end, start, end, selected: true,
+  });
+
+  it('draws either way and stops at a neighbouring rally', async () => {
+    const { createManualCustomClipRange } = await import('../src/domain/custom-clips');
+    const existing = [clip('rally_001', 10, 14)];
+    const backwards = createManualCustomClipRange(existing, 'manual_1', 8, 3, 60, []);
+    expect(backwards?.find((c) => c.clipId === 'manual_1')).toMatchObject({ start: 3, end: 8 });
+    const across = createManualCustomClipRange(existing, 'manual_2', 6, 20, 60, []);
+    expect(across?.find((c) => c.clipId === 'manual_2')).toMatchObject({ start: 6, end: 10 });
+    expect(createManualCustomClipRange(existing, 'manual_3', 12, 20, 60, [])).toBeNull();
+    expect(createManualCustomClipRange(existing, 'manual_4', 5, 5.1, 60, [])).toBeNull();
+  });
+});

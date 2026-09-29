@@ -1,3 +1,4 @@
+import type { ReviewLabelsRecord } from '../domain/review-labels';
 import type {
   AnalysisResultV1,
   AppSettings,
@@ -110,6 +111,8 @@ export interface TTcutApi {
   onTaskEvent(listener: (event: AppEvent) => void): () => void;
   revealOutput(path: string): Promise<void>;
   burnScoreOverlay(request: ScoreOverlayRequest): Promise<ScoreOverlayResult>;
+  saveReviewLabels(record: ReviewLabelsRecord): Promise<void>;
+  openReviewLabels(): Promise<void>;
   openOutputDirectory(path: string): Promise<void>;
   revealLogs(): Promise<void>;
   openLicenses(): Promise<void>;

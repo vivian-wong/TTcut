@@ -17,6 +17,12 @@ describe('parseMatchScore', () => {
     expect(parseMatchScore('10-8')).toBeNull();
     expect(parseMatchScore('no score')).toBeNull();
   });
+
+  it('reads the one-number-per-game shorthand, inferring 11 or deuce', () => {
+    expect(parseMatchScore('5, 5, -4, 10')).toEqual([[11, 5], [11, 5], [4, 11], [12, 10]]);
+    expect(parseMatchScore('-0 13')).toEqual([[0, 11], [15, 13]]);
+    expect(parseMatchScore('9,-9')).toEqual([[11, 9], [9, 11]]);
+  });
 });
 
 // An 11-0 single game is also the deciding game, so ends change once A reaches 5.

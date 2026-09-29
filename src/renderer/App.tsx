@@ -30,6 +30,7 @@ import { CustomCutPage } from './CustomCutPage';
 import { decodeClips, EMPTY_MATCH_SCORE, MatchScoreFields, reviewFlags, ScorePreview, useRallyIndex, type MatchScoreInput } from './MatchScore';
 import { parseMatchScore } from '../domain/match-score';
 import { scoreTimeline } from '../domain/score-timeline';
+import { buildReviewLabels, type RemovalReason } from '../domain/review-labels';
 import { GlassRadioGroup } from './GlassRadioGroup';
 import packageJson from '../../package.json';
 import captureGuideImage from './assets/pingpong-table-with-pose-mannequins.png';
@@ -111,6 +112,9 @@ export function App() {
   // the clips of the last combined export, in output order, for placing the score tally
   const [exportedClips, setExportedClips] = useState<CustomRallyClip[] | null>(null);
   const [scoreBurnedPath, setScoreBurnedPath] = useState<string | null>(null);
+  const [removalReasons, setRemovalReasons] = useState<Map<string, RemovalReason>>(new Map());
+  // "Analyze" finds the table and then starts analysis on its own, with no confirm step
+  const autoAnalyzeRef = useRef(false);
   const [customOutputs, setCustomOutputs] = useState<NonNullable<ExportRequest['outputs']>>({
     combined_video: true,
     rally_videos: false,
@@ -294,7 +298,7 @@ export function App() {
     setAnalysisWarning(null);
     setMode('all'); setThreshold(5); setCustomDraft(null); setCustomOutputs({ combined_video: true, rally_videos: false, premiere_xml: false }); setProgress({ percent: 0, stage: 'probe' });
     setActiveTask(null); setExportResult(null); setError(null);
-    setMatchScore(EMPTY_MATCH_SCORE); setExportedClips(null); setScoreBurnedPath(null);
+    setMatchScore(EMPTY_MATCH_SCORE); setExportedClips(null); setScoreBurnedPath(null); setRemovalReasons(new Map());
     if (videoTaskOwnerRef.current === 'single') updateVideoTaskOwner(null);
   }, [updateVideoTaskOwner]);
 
@@ -360,6 +364,7 @@ export function App() {
     setCustomOutputs({ combined_video: true, rally_videos: false, premiere_xml: false });
     setExportedClips(null);
     setScoreBurnedPath(null);
+    setRemovalReasons(new Map());
     setStep('custom');
   }
 
@@ -379,15 +384,30 @@ export function App() {
 
   const detectTable = async () => {
     if (!video || !platformSupported || !bootstrap?.components.analysis.available) return;
+    autoAnalyzeRef.current = true;
     updateVideoTaskOwner('single');
     setStep('analyzing'); setProgress({ percent: 0, stage: 'table_sampling' });
     try {
       setActiveTask(await window.ttcut.startAutoCalibration({ videoPath: video.path, device: 'auto' }));
     } catch (caught) {
+      autoAnalyzeRef.current = false;
       if (videoTaskOwnerRef.current === 'single') updateVideoTaskOwner(null);
       setError({ code: errorCode(caught) }); setStep('error');
     }
   };
+
+  useEffect(() => {
+    if (!autoAnalyzeRef.current || step !== 'calibrate') return;
+    if (!autoCalibration) {
+      // detection failed and fell back to manual corners
+      if (forceManual) autoAnalyzeRef.current = false;
+      return;
+    }
+    if (!calibrationValue) return;
+    autoAnalyzeRef.current = false;
+    if (calibrationIssue) return;   // leave the detected corners on screen to fix
+    void startAnalysis();
+  });
 
   const startAnalysis = async () => {
     if (!video || !metadata || (!calibrationValue || calibrationIssue) || !platformSupported || !bootstrap?.components.analysis.available) return;
@@ -834,6 +854,7 @@ export function App() {
               <article className="card actions-card">
                 <div><h2>{t.version}</h2><p>{appVersion}</p></div>
                 <button className="secondary" onClick={() => void window.ttcut.revealLogs()}>{t.logs}</button>
+                <button className="secondary" title={t.reviewLabelsDetail} onClick={() => void window.ttcut.openReviewLabels()}>{t.openLabelsFolder}</button>
                 <button className="secondary" onClick={() => void window.ttcut.openLicenses()}>{t.licenses}</button>
               </article>
             </div>
@@ -906,7 +927,7 @@ export function App() {
 
             {step === 'calibrate' && video && metadata && (
               <div className="workflow-page">
-                <div className="page-heading"><p className="eyebrow">1 / 4</p><h1>{t.calibrationTitle}</h1><p>{useManualCalibration ? t.calibrationDescription : (settings.language === 'zh-CN' ? '将调用自动标定内核识别球台四角。' : 'The automatic calibration kernel will identify the table corners.')}</p></div>
+                <div className="page-heading"><p className="eyebrow">1 / 4</p><h1>{useManualCalibration || autoCalibration ? t.calibrationTitle : t.analyzeTitle}</h1><p>{useManualCalibration ? t.calibrationDescription : autoCalibration ? t.autoCalibrationReviewDetail : t.analyzeDetail}</p></div>
                 <div className="file-summary card"><div><span>{t.fileName}</span><strong>{video.name}</strong></div><div><span>{t.fileSize}</span><strong>{fileSize(video.size)}</strong></div><div><span>{t.duration}</span><strong>{formatTimestamp(metadata.duration_seconds)}</strong></div><div><span>{t.resolution}</span><strong>{metadata.width} × {metadata.height}</strong></div><div><span>{t.frameRate}</span><strong>{metadata.fps.toFixed(3)} fps</strong></div></div>
                 {useManualCalibration ? <>
                   <CalibrationSurface video={video} metadata={metadata} points={points} onPointsChange={setPoints} />
@@ -916,12 +937,12 @@ export function App() {
                   <div className="card automatic-calibration"><span>⌖</span><div><h2>{t.autoCalibrationReviewTitle}</h2><p>{t.autoCalibrationReviewDetail}</p></div></div>
                   <CalibrationSurface video={video} metadata={metadata} points={points} onPointsChange={setPoints} />
                   {calibrationIssue && <p className="calibration-error" role="alert">{t.invalidCalibration}</p>}
-                </> : <div className="card automatic-calibration"><span>⌖</span><div><h2>{settings.language === 'zh-CN' ? '自动球台标定' : 'Automatic table calibration'}</h2><p>{settings.language === 'zh-CN' ? '将识别首帧、25%、50%、75% 和尾帧，并融合为固定球台标定。' : 'The first, 25%, 50%, 75%, and final frames are combined into one fixed table calibration.'}</p></div></div>}
+                </> : null}
                 <MatchScoreFields value={matchScore} onChange={setMatchScore} translations={t} />
                 <div className="footer-actions">
                   {(useManualCalibration || autoCalibration) && <button className="secondary" onClick={() => setPoints(useManualCalibration ? {} : autoCalibration?.calibration.points ?? {})}>{t.resetPoints}</button>}
                   {!useManualCalibration && !autoCalibration
-                    ? <button className="primary" disabled={!platformSupported || !bootstrap?.components.analysis.available} onClick={() => void detectTable()}>{t.detectTable}</button>
+                    ? <button className="primary" disabled={!platformSupported || !bootstrap?.components.analysis.available} onClick={() => void detectTable()}>{t.analyze}</button>
                     : <button className="primary" disabled={!allPoints || Boolean(calibrationIssue) || !platformSupported || !bootstrap?.components.analysis.available} onClick={() => void startAnalysis()}>{t.startAnalysis}</button>}
                 </div>
               </div>
@@ -988,7 +1009,16 @@ export function App() {
                 }}
                 flags={clipFlags}
                 scorePanel={<MatchScoreFields value={matchScore} onChange={setMatchScore} translations={t} />}
+                reasons={removalReasons}
+                onReasonChange={(clipId, reason) => setRemovalReasons((current) => new Map(current).set(clipId, reason))}
                 onExport={(outputs) => {
+                  if (analysisId) {
+                    // training data for a future junk filter; a failure here must not block the export
+                    void window.ttcut.saveReviewLabels(buildReviewLabels({
+                      analysisId, analysis, videoName: video.name, clips: customDraft,
+                      reasons: removalReasons, flags: clipFlags, matchScore,
+                    })).catch(() => setToast(t.reviewLabelsFailed));
+                  }
                   setExportedClips(customDraft.filter((clip) => clip.selected));
                   setScoreBurnedPath(null);
                   void startCutting({ mode: 'custom', segments: customExportSegments(customDraft) }, outputs);

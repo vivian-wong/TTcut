@@ -37,6 +37,8 @@ const api: TTcutApi = {
   },
   revealOutput: (path: string) => ipcRenderer.invoke(IPC.outputReveal, path),
   burnScoreOverlay: (request: unknown) => ipcRenderer.invoke(IPC.scoreOverlayBurn, request),
+  saveReviewLabels: (record: unknown) => ipcRenderer.invoke(IPC.reviewLabelsSave, record),
+  openReviewLabels: () => ipcRenderer.invoke(IPC.reviewLabelsOpen),
   openOutputDirectory: (path: string) => ipcRenderer.invoke(IPC.outputDirectoryOpen, path),
   revealLogs: () => ipcRenderer.invoke(IPC.logsReveal),
   openLicenses: () => ipcRenderer.invoke(IPC.licensesOpen),

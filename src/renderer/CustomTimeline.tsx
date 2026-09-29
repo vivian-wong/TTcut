@@ -6,6 +6,8 @@ const LABEL_SPACING = 150;
 const CLIP_EDGE_HIT_OUTSET = 8;
 const CLIP_EDGE_HIT_INSET = 4;
 const CLIP_BOUNDARY_MARKER_MIN_WIDTH = 24;
+const ZOOM_STEP = 1.6;
+const MIN_DRAG_SECONDS = 0.25;
 
 export type TimelineToolMode = 'add' | 'delete' | null;
 type Edge = 'start' | 'end';
@@ -101,7 +103,10 @@ export function CustomTimeline({
   onPlayClip,
   onResize,
   onAddAt,
+  onAddRange,
   onDeleteClip,
+  pendingMark = null,
+  zoomLabels = { zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit' },
 }: {
   clips: readonly CustomRallyClip[];
   duration: number;
@@ -115,7 +120,12 @@ export function CustomTimeline({
   onPlayClip: (clip: CustomRallyClip) => void;
   onResize: (clipId: string, edge: Edge, time: number) => number;
   onAddAt: (time: number) => boolean;
+  /** A drag with the add tool: a clip from where it started to where it was let go. */
+  onAddRange?: (start: number, end: number) => boolean;
   onDeleteClip: (clipId: string) => void;
+  /** A rally start marked from the keyboard and not yet ended. */
+  pendingMark?: number | null;
+  zoomLabels?: { zoomIn: string; zoomOut: string; fit: string };
 }) {
   const surfaceRef = useRef<HTMLElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -128,6 +138,7 @@ export function CustomTimeline({
   const [resizeFeedback, setResizeFeedback] = useState<ResizeFeedback | null>(null);
   const [addTargetValid, setAddTargetValid] = useState<boolean | null>(null);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [addDrag, setAddDrag] = useState<{ pointerId: number; start: number; end: number } | null>(null);
   const playheadDraggingRef = useRef<number | null>(null);
   const wheelHandlerRef = useRef<(event: WheelEvent) => void>(() => undefined);
   const draggingRef = useRef<{
@@ -240,6 +251,21 @@ export function CustomTimeline({
       setScrollLeft(nextScrollLeft);
     });
   };
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (event.key === '=' || event.key === '+') setZoomAnchored(actualZoom * ZOOM_STEP);
+      else if (event.key === '-' || event.key === '_') setZoomAnchored(actualZoom / ZOOM_STEP);
+      else if (event.key === '0') setZoomAnchored(1);
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  });
 
   wheelHandlerRef.current = (event) => {
     const viewport = viewportRef.current;
@@ -372,16 +398,45 @@ export function CustomTimeline({
     if (toolMode === 'add') setAddTargetValid(canAddAt(timeFromTrackPointer(clientX)));
   };
 
-  const addAtPointer = (event: React.PointerEvent<HTMLDivElement>) => {
+  // The add tool drags out a clip: press where the rally starts, let go where it ends. The
+  // video follows the pointer so the operator can see where they are. A plain click still
+  // adds the one-second clip it always did.
+  const beginAddDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || toolMode !== 'add') return;
     event.preventDefault();
     event.stopPropagation();
     const time = timeFromTrackPointer(event.clientX);
-    if (canAddAt(time)) onAddAt(time);
+    if (!canAddAt(time)) return;
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    setAddDrag({ pointerId: event.pointerId, start: time, end: time });
+    onSeek(time);
+  };
+
+  const moveAddDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!addDrag || addDrag.pointerId !== event.pointerId) {
+      updateAddTarget(event.clientX);
+      return;
+    }
+    const time = timeFromTrackPointer(event.clientX);
+    setAddDrag({ ...addDrag, end: time });
+    onSeek(time);
+  };
+
+  const endAddDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!addDrag || addDrag.pointerId !== event.pointerId) return;
+    const end = timeFromTrackPointer(event.clientX);
+    setAddDrag(null);
+    if (Math.abs(end - addDrag.start) < MIN_DRAG_SECONDS || !onAddRange) onAddAt(addDrag.start);
+    else onAddRange(addDrag.start, end);
   };
 
   return (
     <section ref={surfaceRef} className={`custom-timeline${toolMode ? ` is-${toolMode}-mode` : ''}${toolMode === 'add' && addTargetValid === false ? ' is-add-unavailable' : ''}`} aria-label={timelineLabel}>
+      <div className="timeline-zoom" role="group" aria-label={zoomLabels.fit}>
+        <button type="button" aria-label={zoomLabels.zoomOut} title={`${zoomLabels.zoomOut} (-)`} disabled={actualZoom <= 1} onClick={() => setZoomAnchored(actualZoom / ZOOM_STEP)}>−</button>
+        <button type="button" title={`${zoomLabels.fit} (0)`} disabled={actualZoom <= 1} onClick={() => setZoomAnchored(1)}>{zoomLabels.fit}</button>
+        <button type="button" aria-label={zoomLabels.zoomIn} title={`${zoomLabels.zoomIn} (=)`} disabled={actualZoom >= maximumZoom} onClick={() => setZoomAnchored(actualZoom * ZOOM_STEP)}>+</button>
+      </div>
       <div ref={viewportRef} className="timeline-viewport" data-zoom={actualZoom} onScroll={(event) => setScrollLeft(clampTimelineScrollLeft(event.currentTarget.scrollLeft, event.currentTarget.clientWidth, event.currentTarget.scrollWidth))}>
         <div className="timeline-content" style={{ width: contentWidth }}>
           <div className="timeline-ruler" onPointerDown={(event) => seekFromPointer(event.clientX)}><canvas ref={canvasRef} style={{ transform: `translateX(${visibleScrollLeft}px)` }} /></div>
@@ -389,8 +444,10 @@ export function CustomTimeline({
           <div className={`timeline-playhead${isScrubbing ? ' dragging' : ''}`} style={{ left: currentTime * pixelsPerSecond }} role="slider" aria-orientation="horizontal" tabIndex={0} aria-label={timelineLabel} aria-valuemin={0} aria-valuemax={duration} aria-valuenow={currentTime} onPointerDown={beginPlayheadDrag} onPointerMove={movePlayhead} onPointerUp={endPlayheadDrag} onPointerCancel={cancelPlayheadDrag} onLostPointerCapture={cancelPlayheadDrag} onKeyDown={keyboardSeek}><i /></div>
         </div>
       </div>
-      <div ref={trackWindowRef} className="timeline-track-window" onPointerMove={(event) => updateAddTarget(event.clientX)} onPointerLeave={() => setAddTargetValid(null)} onPointerDown={addAtPointer}>
+      <div ref={trackWindowRef} className="timeline-track-window" onPointerMove={moveAddDrag} onPointerLeave={() => setAddTargetValid(null)} onPointerDown={beginAddDrag} onPointerUp={endAddDrag} onPointerCancel={() => setAddDrag(null)}>
         <div className="timeline-track" style={{ width: contentWidth, transform: `translateX(${-visibleScrollLeft}px)` }}>
+          {addDrag ? <div className="timeline-clip is-draft" data-testid="timeline-draft" style={{ left: Math.min(addDrag.start, addDrag.end) * pixelsPerSecond, width: Math.max(1, Math.abs(addDrag.end - addDrag.start) * pixelsPerSecond) }} /> : null}
+          {pendingMark !== null ? <div className="timeline-clip is-draft is-marking" data-testid="timeline-mark" style={{ left: Math.min(pendingMark, currentTime) * pixelsPerSecond, width: Math.max(2, Math.abs(currentTime - pendingMark) * pixelsPerSecond) }} /> : null}
           {selectedClips.map((clip, index) => {
             const left = clip.start * pixelsPerSecond;
             const width = Math.max(1, (clip.end - clip.start) * pixelsPerSecond);

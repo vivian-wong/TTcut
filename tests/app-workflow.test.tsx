@@ -86,8 +86,8 @@ describe('App workflow notices and multi-task entry', () => {
   let taskListener: ((event: AppEvent) => void) | null;
   let selectVideos: ReturnType<typeof vi.fn>;
 
-  // Automatic calibration now hands its corners back for confirmation before a
-  // full analysis runs on them, so the flow is detect -> confirm -> analyse.
+  // "Analyze" finds the table first; analysis starts by itself once the corners
+  // come back, so the flow is detect -> analyse with no confirm step.
   const confirmDetectedTable = () => act(() => taskListener?.({
     type: 'calibration-result',
     taskId: 'calibration-task-1',
@@ -116,6 +116,9 @@ describe('App workflow notices and multi-task entry', () => {
       openExternalUrl: vi.fn().mockResolvedValue(undefined),
       revealLogs: vi.fn().mockResolvedValue(undefined),
       revealOutput: vi.fn().mockResolvedValue(undefined),
+      saveReviewLabels: vi.fn().mockResolvedValue(undefined),
+      openReviewLabels: vi.fn().mockResolvedValue(undefined),
+      burnScoreOverlay: vi.fn(),
       selectVideos,
       probeVideo: vi.fn((path: string) => Promise.resolve(metadata(path))),
       startAutoCalibration: vi.fn().mockResolvedValue('calibration-task-1'),
@@ -206,9 +209,8 @@ describe('App workflow notices and multi-task entry', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '自动剪辑' }));
     fireEvent.click(await screen.findByRole('button', { name: '选择或将文件拖到这里' }));
-    fireEvent.click(await screen.findByRole('button', { name: '识别球桌' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Analyze' }));
     confirmDetectedTable();
-    fireEvent.click(await screen.findByRole('button', { name: '开始分析' }));
 
     await waitFor(() => expect(window.ttcut.startAnalysis).toHaveBeenCalledWith(expect.objectContaining({
       videoPath: selected.path,
@@ -321,9 +323,9 @@ describe('App workflow notices and multi-task entry', () => {
     }]);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Choose or drop a file here' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Detect table' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Analyze' }));
     confirmDetectedTable();
-    fireEvent.click(await screen.findByRole('button', { name: 'Start analysis' }));
+    await waitFor(() => expect(window.ttcut.startAnalysis).toHaveBeenCalled());
     expect(await screen.findByRole('heading', { name: 'Analyzing video' })).toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: 'History' }));
@@ -347,9 +349,9 @@ describe('App workflow notices and multi-task entry', () => {
     selectVideos.mockResolvedValue([selected]);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Choose or drop a file here' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Detect table' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Analyze' }));
     confirmDetectedTable();
-    fireEvent.click(await screen.findByRole('button', { name: 'Start analysis' }));
+    await waitFor(() => expect(window.ttcut.startAnalysis).toHaveBeenCalled());
     await screen.findByRole('heading', { name: 'Analyzing video' });
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
 
@@ -379,9 +381,9 @@ describe('App workflow notices and multi-task entry', () => {
     selectVideos.mockResolvedValue([selected]);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Choose or drop a file here' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Detect table' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Analyze' }));
     confirmDetectedTable();
-    fireEvent.click(await screen.findByRole('button', { name: 'Start analysis' }));
+    await waitFor(() => expect(window.ttcut.startAnalysis).toHaveBeenCalled());
     act(() => taskListener?.({
       type: 'analysis-result',
       taskId: 'analysis-task-1',
@@ -437,9 +439,9 @@ describe('App workflow notices and multi-task entry', () => {
     } as unknown as CanvasRenderingContext2D);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Choose or drop a file here' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Detect table' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Analyze' }));
     confirmDetectedTable();
-    fireEvent.click(await screen.findByRole('button', { name: 'Start analysis' }));
+    await waitFor(() => expect(window.ttcut.startAnalysis).toHaveBeenCalled());
     act(() => taskListener?.({
       type: 'analysis-result',
       taskId: 'analysis-task-1',
@@ -584,6 +586,11 @@ describe('App workflow notices and multi-task entry', () => {
       },
       outputs: { combined_video: false, rally_videos: true, premiere_xml: true },
     })));
+    expect(window.ttcut.saveReviewLabels).toHaveBeenCalledWith(expect.objectContaining({
+      schema_version: 1,
+      analysis_id: '11111111-1111-4111-8111-111111111111',
+      clips: expect.arrayContaining([expect.objectContaining({ clip_id: 'rally_002', label: 'junk', reason: 'handed_back' })]),
+    }));
     act(() => taskListener?.({
       type: 'error', taskId: 'export-task-1', code: 'EXPORT_CANCELLED', message: 'EXPORT_CANCELLED',
     }));

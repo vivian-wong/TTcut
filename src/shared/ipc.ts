@@ -24,6 +24,8 @@ export const IPC = {
   mediaRegister: 'media:register',
   outputReveal: 'output:reveal',
   scoreOverlayBurn: 'score-overlay:burn',
+  reviewLabelsSave: 'review-labels:save',
+  reviewLabelsOpen: 'review-labels:open',
   outputDirectoryOpen: 'output:directory-open',
   windowMinimize: 'window:minimize',
   windowToggleMaximize: 'window:toggle-maximize',

@@ -1,4 +1,5 @@
 import { burnScoreOverlay, scoreOverlayRequestSchema } from './score-overlay';
+import { openReviewLabelsDirectory, reviewLabelsSchema, saveReviewLabels } from './review-labels';
 import path from 'node:path';
 import { stat, writeFile } from 'node:fs/promises';
 import {
@@ -265,6 +266,10 @@ function registerIpc(): void {
     if (typeof taskId !== 'string') throw new Error('INVALID_REQUEST');
     return cancelTask(taskId, 'user');
   });
+  ipcMain.handle(IPC.reviewLabelsSave, async (_event, value: unknown) => {
+    await saveReviewLabels(reviewLabelsSchema.parse(value));
+  });
+  ipcMain.handle(IPC.reviewLabelsOpen, () => openReviewLabelsDirectory());
   ipcMain.handle(IPC.scoreOverlayBurn, async (_event, value: unknown) => {
     return burnScoreOverlay(scoreOverlayRequestSchema.parse(value));
   });

@@ -49,12 +49,32 @@ const DOUBLE_COST = 3.0;
 const DECIDING_GAME_SWITCH_AT = 5;
 const MAX_GAME_POINTS = 64;       // state key stride; far above any real game
 
-/** "11-7, 9-11 11:5" -> [[11,7],[9,11],[11,5]]; null when it is not a legal match. */
+/**
+ * The match score, one entry per game, in either form:
+ *   shorthand  "5, 5, -4, 10"  -- the loser's points; positive when player A won, negative
+ *                                 when A lost. Up to 9 the winner had 11; from 10 it went to
+ *                                 deuce and the winner had two more. "-0" is a 0-11 loss.
+ *   full       "11-5, 4-11, 12-10"
+ * Returns [A, B] points per game, or null when it is not a legal match score.
+ */
 export function parseMatchScore(text: string): GameScore[] | null {
+  const tokens = text.split(/[,;\s]+/).filter(Boolean);
+  if (tokens.length && tokens.every((token) => /^[+-]?\d{1,2}$/.test(token))) {
+    return tokens.map((token) => {
+      const loser = Math.abs(Number(token));
+      const winner = loser >= 10 ? loser + 2 : 11;
+      return token.startsWith('-') ? [loser, winner] as const : [winner, loser] as const;
+    });
+  }
   const games = [...text.matchAll(/(\d{1,2})\s*[-:–]\s*(\d{1,2})/g)]
     .map((match) => [Number(match[1]), Number(match[2])] as const);
   if (!games.length || !games.every(([a, b]) => legalFinal(a, b))) return null;
   return games;
+}
+
+/** "11-5, 4-11, 12-10": how a parsed score reads back to the operator. */
+export function formatMatchScore(games: readonly GameScore[]): string {
+  return games.map(([a, b]) => `${a}-${b}`).join(', ');
 }
 
 function legalFinal(a: number, b: number): boolean {

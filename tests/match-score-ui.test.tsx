@@ -30,9 +30,9 @@ describe('match score entry', () => {
   it('summarises a legal score and explains an illegal one', () => {
     const onChange = vi.fn();
     const { rerender } = render(<MatchScoreFields value={{ ...EMPTY_MATCH_SCORE, text: '11-7, 9-11, 11-5' }} onChange={onChange} translations={t} />);
-    expect(screen.getByText('3 games, 54 points')).toBeVisible();
+    expect(screen.getByText('11-7, 9-11, 11-5 (3 games, 54 points)')).toBeVisible();
     rerender(<MatchScoreFields value={{ ...EMPTY_MATCH_SCORE, text: '11-10' }} onChange={onChange} translations={t} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('legal table tennis score');
+    expect(screen.getByRole('alert')).toHaveTextContent('Use one number per game');
     fireEvent.change(screen.getByRole('textbox', { name: 'Player A' }), { target: { value: 'Vivian' } });
     expect(onChange).toHaveBeenCalledWith({ names: ['Vivian', ''], text: '11-10' });
   });

@@ -65,6 +65,7 @@ describe('manual timeline tools', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Add rally' }));
     fireEvent.pointerDown(track, { clientX: 70, clientY: 20 });
+    fireEvent.pointerUp(track, { clientX: 70, clientY: 20 });
     const manualClip = document.querySelector<HTMLElement>('.timeline-clip[data-clip-id^="manual_"]');
     expect(manualClip).not.toBeNull();
     expect(screen.getByText('Bounces 2')).toBeVisible();
@@ -83,5 +84,44 @@ describe('manual timeline tools', () => {
     fireEvent.pointerDown(manualClip!, { clientX: 75, clientY: 20 });
     expect(document.querySelector('.timeline-clip[data-clip-id^="manual_"]')).toBeNull();
     width.mockRestore();
+  });
+
+  it('drags out a manual clip with the add tool while the video follows the pointer', () => {
+    cleanup();
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(100);
+    render(<Harness />);
+    const track = document.querySelector('.timeline-track-window') as HTMLDivElement;
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 62, width: 100, height: 62, toJSON: () => ({}) });
+    const monitor = document.querySelector('.custom-monitor video') as HTMLVideoElement;
+    Object.defineProperty(monitor, 'currentTime', { configurable: true, writable: true, value: 0 });
+    fireEvent.click(screen.getByRole('button', { name: 'Add rally' }));
+    fireEvent.pointerDown(track, { pointerId: 3, clientX: 50, clientY: 20 });
+    fireEvent.pointerMove(track, { pointerId: 3, clientX: 65, clientY: 20 });
+    expect(document.querySelector('[data-testid="timeline-draft"]')).not.toBeNull();
+    expect(monitor.currentTime).toBeCloseTo(6.5, 1);
+    fireEvent.pointerUp(track, { pointerId: 3, clientX: 70, clientY: 20 });
+    const clip = document.querySelector<HTMLElement>('.timeline-clip[data-clip-id^="manual_"]');
+    expect(clip).not.toBeNull();
+    // 10 px per second on this 10 s, 100 px timeline: 5 s to 7 s
+    expect(parseFloat(clip!.style.left)).toBeCloseTo(50, 0);
+    expect(parseFloat(clip!.style.width)).toBeCloseTo(20, 0);
+  });
+
+  it('marks a rally with M at its start and M again at its end', () => {
+    cleanup();
+    render(<Harness />);
+    const monitor = document.querySelector('.custom-monitor video') as HTMLVideoElement;
+    Object.defineProperty(monitor, 'currentTime', { configurable: true, writable: true, value: 0 });
+    monitor.currentTime = 5;
+    fireEvent.keyDown(window, { key: 'm' });
+    expect(screen.getByText(/press M again to end it/)).toBeVisible();
+    monitor.currentTime = 8;
+    fireEvent.keyDown(window, { key: 'm' });
+    expect(document.querySelector('.timeline-clip[data-clip-id^="manual_"]')).not.toBeNull();
+    expect(Number(screen.getByRole('slider', { name: /Resize clip end 2/ }).getAttribute('aria-valuenow'))).toBeCloseTo(8, 3);
+    monitor.currentTime = 9;
+    fireEvent.keyDown(window, { key: 'M' });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByText(/press M again/)).toBeNull();
   });
 });

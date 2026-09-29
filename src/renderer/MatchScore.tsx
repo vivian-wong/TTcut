@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CustomRallyClip } from '../domain/custom-clips';
-import { decodeMatch, LOW_CONFIDENCE, parseMatchScore, type ClipEvidence, type GameScore, type MatchReading } from '../domain/match-score';
+import { decodeMatch, formatMatchScore, LOW_CONFIDENCE, parseMatchScore, type ClipEvidence, type GameScore, type MatchReading } from '../domain/match-score';
 import { boardAt, type ScoreSpan } from '../domain/score-timeline';
 import type { Rally } from '../shared/contracts';
 import { interpolate, type Messages } from './i18n';
@@ -27,7 +27,7 @@ export function MatchScoreFields({ value, onChange, translations: t }: {
         <input className="match-score-games" aria-label={t.matchScoreTitle} placeholder={t.matchScorePlaceholder} value={value.text} onChange={(event) => onChange({ ...value, text: event.currentTarget.value })} />
       </div>
       {value.text.trim() && (games
-        ? <p className="match-score-status">{interpolate(t.matchScoreSummary, { games: games.length, points })}</p>
+        ? <p className="match-score-status">{interpolate(t.matchScoreSummary, { games: games.length, points, scores: formatMatchScore(games) })}</p>
         : <p className="match-score-status inline-error" role="alert">{t.matchScoreInvalid}</p>)}
     </section>
   );
