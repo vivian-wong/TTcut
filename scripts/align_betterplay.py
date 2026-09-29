@@ -22,6 +22,8 @@ import numpy as np
 
 GRID = 32 * 18
 PROBE = 90  # frames of lock-on required before a candidate is trusted
+CONTINUATION_FRAMES = 5  # a match this close after the last run continues it
+MONOTONIC_MERGE_FRAMES = 13  # under IMG_4833's shortest real gap between rallies
 
 
 def load_fp(video: Path) -> np.ndarray:
@@ -73,19 +75,35 @@ def run_length(source: np.ndarray, cut: np.ndarray, i: int, j: int, tol: float,
 
 
 def align(source: np.ndarray, cut: np.ndarray, tol: float, candidates: int,
-          min_frames: int) -> list[dict]:
+          min_frames: int, earliest: bool = False) -> list[dict]:
+    """With ``earliest``, candidates are tried in source order instead of by distance.
+
+    From a static tripod the idle stretches between points are near-identical frames, so the
+    nearest fingerprint can be one far ahead in the source; locking onto it moves ``floor``
+    past every rally in between, and they are never searched again. BetterPlay keeps the
+    source order, so the first position that holds for PROBE frames is the real one.
+    """
     segments: list[dict] = []
     i = 0
     floor = 0  # BetterPlay preserves order, so never search behind the last match
     while i < len(cut):
         distance = np.abs(source[floor:] - cut[i]).mean(axis=1)
-        order = np.argsort(distance)[:candidates]
+        if earliest:
+            order = np.flatnonzero(distance <= tol)
+        else:
+            order = np.argsort(distance)[:candidates]
         best_j, best_len = -1, 0
         for offset in order:
             if distance[offset] > tol:
                 break
             j = int(offset) + floor
             length = run_length(source, cut, i, j, tol, limit=PROBE)
+            if earliest and offset <= CONTINUATION_FRAMES and length >= 1:
+                # The previous run broke on a noisy frame mid-rally. Its continuation can be
+                # too short to reach PROBE before BetterPlay's next cut, and would otherwise
+                # lose to an idle frame far ahead that merely looks the same.
+                best_j, best_len = j, length
+                break
             if length > best_len:
                 best_j, best_len = j, length
             if best_len >= PROBE:
@@ -101,7 +119,106 @@ def align(source: np.ndarray, cut: np.ndarray, tol: float, candidates: int,
     return merge(segments, min_frames)
 
 
-def merge(segments: list[dict], min_frames: int) -> list[dict]:
+def align_monotonic(source: np.ndarray, cut: np.ndarray, tol: float, min_frames: int,
+                    step: int = 3, per_frame: int = 400) -> list[dict]:
+    """Global alignment: the in-order set of constant-offset runs that covers the most frames.
+
+    The greedy ``align`` commits to one match at a time and never looks back, which fails on
+    static-camera footage where BetterPlay also blends the first frames of each clip: the
+    true continuation cannot hold PROBE frames, and an idle frame far ahead that merely looks
+    the same wins. Here every sampled cut frame lists all its matches, runs of matches at a
+    constant source offset become candidate segments, and a dynamic program picks the chain
+    that increases in both cut and source time.
+    """
+    sampled = np.arange(0, len(cut), step)
+    source_norm = (source ** 2).sum(axis=1)
+    # RMS rather than mean |diff| so the full distance matrix is one matrix product.
+    rms_tol = tol * 1.25
+    offsets_at: list[np.ndarray] = []
+    for chunk in np.array_split(sampled, max(1, len(sampled) // 256)):
+        block = cut[chunk]
+        squared = (block ** 2).sum(axis=1)[:, None] + source_norm[None, :] - 2.0 * block @ source.T
+        rms = np.sqrt(np.maximum(squared, 0.0) / source.shape[1])
+        for row, index in zip(rms, chunk):
+            hits = np.flatnonzero(row <= rms_tol)
+            if hits.size > per_frame:
+                hits = hits[np.argsort(row[hits])[:per_frame]]
+            offsets_at.append(hits - index)
+
+    # constant-offset runs across consecutive samples, tolerating +-2 frames of drift
+    segments = []
+    active: dict[int, list] = {}          # offset -> [first sample, last sample, offset]
+    for position, offsets in enumerate(offsets_at):
+        continuing: dict[int, list] = {}
+        for offset in offsets.tolist():
+            match = next((key for key in (offset, offset - 1, offset + 1, offset - 2, offset + 2)
+                          if key in active), None)
+            if match is not None:
+                run = active.pop(match)
+                run[1], run[2] = position, offset
+                continuing[offset] = run
+            elif offset not in continuing:
+                continuing[offset] = [position, position, offset]
+        segments.extend(active.values())
+        active = continuing
+    segments.extend(active.values())
+
+    minimum_samples = max(2, min_frames // step)
+    candidates = sorted(
+        ({"cut_start": int(sampled[a]), "cut_end": int(sampled[b]) + step, "offset": o}
+         for a, b, o in segments if b - a + 1 >= minimum_samples),
+        key=lambda s: s["cut_start"])
+    if not candidates:
+        return []
+    starts = np.array([s["cut_start"] for s in candidates])
+    ends = np.array([s["cut_end"] for s in candidates])
+    source_starts = starts + np.array([s["offset"] for s in candidates])
+    source_ends = ends + np.array([s["offset"] for s in candidates])
+    score = np.zeros(len(candidates))
+    back = np.full(len(candidates), -1)
+    for k in range(len(candidates)):
+        earlier = np.flatnonzero((ends[:k] <= starts[k]) & (source_ends[:k] <= source_starts[k]))
+        best = earlier[np.argmax(score[earlier])] if earlier.size else -1
+        score[k] = (ends[k] - starts[k]) + (score[best] if best >= 0 else 0.0)
+        back[k] = best
+    chain = []
+    k = int(np.argmax(score))
+    while k >= 0:
+        chain.append(candidates[k])
+        k = int(back[k])
+    chain.reverse()
+
+    # refine each run to single-frame boundaries with the exact mean |diff| test
+    refined = []
+    lower_cut = 0
+    for index, segment in enumerate(chain):
+        offset = segment["offset"]
+        upper_cut = chain[index + 1]["cut_start"] if index + 1 < len(chain) else len(cut)
+
+        def matches(i: int) -> bool:
+            j = i + offset
+            return (0 <= j < len(source)
+                    and float(np.abs(source[j] - cut[i]).mean()) <= tol)
+
+        start = segment["cut_start"]
+        while start - 1 >= lower_cut and matches(start - 1):
+            start -= 1
+        end = min(segment["cut_end"], upper_cut)
+        while end < upper_cut and matches(end):
+            end += 1
+        while end > start and not matches(end - 1):
+            end -= 1
+        if end > start:
+            refined.append({"cut_start": start, "source_start": start + offset,
+                            "frames": end - start})
+            lower_cut = end
+    # Fragments of one clip differ by a few frames of offset jitter; a real clip boundary skips
+    # the dead time between points, which is never under half a second (IMG_4833's shortest
+    # gap between two rallies is 0.48 s = 14 frames).
+    return merge(refined, min_frames, max_gap=MONOTONIC_MERGE_FRAMES)
+
+
+def merge(segments: list[dict], min_frames: int, max_gap: int = 2) -> list[dict]:
     """Join runs split by a dropped source frame, then drop anything too short."""
     merged: list[dict] = []
     for segment in segments:
@@ -109,7 +226,7 @@ def merge(segments: list[dict], min_frames: int) -> list[dict]:
             last = merged[-1]
             cut_gap = segment["cut_start"] - (last["cut_start"] + last["frames"])
             source_gap = segment["source_start"] - (last["source_start"] + last["frames"])
-            if cut_gap <= 2 and 0 <= source_gap <= 2:
+            if cut_gap <= max_gap and 0 <= source_gap <= max_gap:
                 last["frames"] = segment["cut_start"] + segment["frames"] - last["cut_start"]
                 continue
         merged.append(dict(segment))
@@ -125,6 +242,12 @@ def main() -> int:
                         help="max mean |diff| per pixel (0-255) for a frame to count as matched")
     parser.add_argument("--candidates", type=int, default=64)
     parser.add_argument("--min-seconds", type=float, default=1.0)
+    parser.add_argument("--earliest", action="store_true",
+                        help="take the first source position that holds, not the nearest; "
+                             "needed for static-camera footage")
+    parser.add_argument("--monotonic", action="store_true",
+                        help="global in-order alignment instead of greedy matching; for "
+                             "static-camera footage where the greedy search jumps ahead")
     args = parser.parse_args()
 
     source_path, cut_path = Path(args.source), Path(args.cut)
@@ -142,7 +265,10 @@ def main() -> int:
     print(f"source {len(source)} frames at {source_fps:g} fps, "
           f"cut {len(cut)} frames at {cut_fps:g} fps, min run {min_frames} frames", flush=True)
 
-    segments = align(source, cut, args.tol, args.candidates, min_frames)
+    if args.monotonic:
+        segments = align_monotonic(source, cut, args.tol, min_frames)
+    else:
+        segments = align(source, cut, args.tol, args.candidates, min_frames, args.earliest)
 
     rallies = []
     matched = 0
