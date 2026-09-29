@@ -147,3 +147,40 @@ def test_analysis_roi_rejects_non_finite_projection():
                 width_margin_ratio=0.0,
             ),
         )
+
+
+def _roi(width, height, points):
+    return build_analysis_roi(TableCalibration.from_points(width, height, points), AnalysisRoiConfig())
+
+
+IMG_4833_TABLE = {"top_left": [717.0, 539.0], "top_right": [1264.0, 573.0],
+                  "bottom_right": [976.0, 679.0], "bottom_left": [537.0, 633.0]}
+MATCH2_TABLE = {"top_left": [272.5, 342.5], "top_right": [563.0, 323.0],
+                "bottom_right": [702.5, 340.0], "bottom_left": [522.5, 377.5]}
+
+
+def test_the_roi_scale_puts_the_ball_at_a_fixed_model_size():
+    from ttcut_worker.roi import (
+        MODEL_REFERENCE_WIDTH, TARGET_BALL_MODEL_PIXELS, ball_source_pixels, roi_model_scale,
+    )
+    for width, height, table in ((1920, 1080, IMG_4833_TABLE), (1280, 720, MATCH2_TABLE)):
+        roi = _roi(width, height, table)
+        ball = ball_source_pixels(roi) * MODEL_REFERENCE_WIDTH / width * roi_model_scale(roi)
+        assert ball == pytest.approx(TARGET_BALL_MODEL_PIXELS)
+
+
+def test_the_rule_keeps_img_4833_at_the_scale_it_was_fitted_at():
+    from ttcut_worker.roi import roi_model_scale
+    # the segmenter's parameters were fitted at the old fixed 1.25 on this video
+    assert roi_model_scale(_roi(1920, 1080, IMG_4833_TABLE)) == pytest.approx(1.25, abs=0.02)
+
+
+def test_a_small_720p_table_is_enlarged_and_the_scale_is_bounded():
+    from ttcut_worker.roi import MAX_ROI_MODEL_SCALE, MIN_ROI_MODEL_SCALE, roi_model_scale
+    assert roi_model_scale(_roi(1280, 720, MATCH2_TABLE)) > 1.6
+    tiny = _roi(1920, 1080, {"top_left": [900, 500], "top_right": [1050, 502],
+                             "bottom_right": [1045, 560], "bottom_left": [895, 558]})
+    huge = _roi(1920, 1080, {"top_left": [100, 300], "top_right": [1800, 320],
+                             "bottom_right": [1700, 1000], "bottom_left": [200, 980]})
+    assert roi_model_scale(tiny) == MAX_ROI_MODEL_SCALE
+    assert roi_model_scale(huge) == MIN_ROI_MODEL_SCALE

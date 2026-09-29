@@ -31,6 +31,7 @@ from ttcut_worker.blurball_bounce import detect_blurball_bounce_frames  # noqa: 
 from ttcut_worker.blurball_models import load_blurball  # noqa: E402
 from ttcut_worker.blurball_predictor import BlurBallPredictor  # noqa: E402
 from ttcut_worker.calibration import TableCalibration  # noqa: E402
+from ttcut_worker import roi as roi_module  # noqa: E402
 from ttcut_worker.roi import AnalysisRoiConfig, build_analysis_roi  # noqa: E402
 from ttcut_worker.video import analysis_frame_stride  # noqa: E402
 
@@ -82,6 +83,8 @@ def main() -> int:
     parser.add_argument("--weights", type=Path, default=DEFAULT_WEIGHTS)
     parser.add_argument("--device", default="auto")
     parser.add_argument("--confidence-threshold", type=float, default=0.5)
+    parser.add_argument("--roi-model-scale", type=float,
+                        help="override the product's by-resolution BlurBall ROI scale")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--refresh-bounces", action="store_true",
                         help="recompute bounces from a cached trajectory and exit")
@@ -92,7 +95,9 @@ def main() -> int:
     if not video.is_file():
         parser.error(f"missing video: {video}")
     calibration = build_calibration(args, parser)
+    roi_module.ROI_MODEL_SCALE_OVERRIDE = args.roi_model_scale
     roi = build_analysis_roi(calibration, AnalysisRoiConfig())
+    scale = round(roi_module.roi_model_scale(roi), 4)
 
     stat = video.stat()
     key = _digest({
@@ -100,6 +105,8 @@ def main() -> int:
         "weights": sha256(args.weights),
         "confidence_threshold": args.confidence_threshold,
         "roi": asdict(roi),
+        # Absent at the original 1.25 so caches made before the scale varied keep their keys.
+        **({"roi_model_scale": scale} if scale != 1.25 else {}),
         "calibration": list(calibration.points),
         "sources": _source_hashes(PIPELINE_SOURCES),
     })[:12]
@@ -140,6 +147,7 @@ def main() -> int:
             "video": str(video), "video_stem": video.stem,
             "cache_key": key,
             "confidence_threshold": args.confidence_threshold,
+            "roi_model_scale": scale,
             "frame_stride": stride,
             "decode_seconds": round(elapsed, 2),
             "calibration": {

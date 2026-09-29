@@ -18,6 +18,44 @@ MODEL_STRIDE = 8
 MODEL_REFERENCE_WIDTH = 512
 MODEL_REFERENCE_HEIGHT = 288
 DEFAULT_ROI_MODEL_SCALE = 1.25
+# BlurBall loses the ball once it is much under ~1.6 model pixels, and gets worse again when
+# it is blown up far beyond that, so the ROI is scaled to put the ball at a fixed size rather
+# than by resolution. The ball's size is read off the table: the ROI polygon is the table
+# footprint plus its margins, a known area, so a 4 cm ball's side in pixels follows from the
+# polygon's pixel area. Measured 2026-09-28: IMG_4833 (1080p) has a ~4.7 px ball, 1.6 model
+# px at the old fixed 1.25; two 720p matches have ~2 px balls, 1.0 model px at 1.25, where
+# BlurBall found the ball in 23% of in-play frames against 43% once enlarged.
+TARGET_BALL_MODEL_PIXELS = 1.6
+BALL_DIAMETER_CM = 4.0
+MIN_ROI_MODEL_SCALE = 1.0
+MAX_ROI_MODEL_SCALE = 3.0
+# Dev-only override (scripts/rally_cache.py --roi-model-scale); None applies the rule.
+ROI_MODEL_SCALE_OVERRIDE: float | None = None
+
+
+def _polygon_area(polygon) -> float:
+    points = list(polygon)
+    return 0.5 * abs(sum(x0 * y1 - x1 * y0
+                         for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1])))
+
+
+def ball_source_pixels(roi: "AnalysisRoi") -> float:
+    """Side of the ball's footprint in source pixels, averaged over the table."""
+    length = TABLE_LENGTH_CM * (1 + 2 * DEFAULT_LENGTH_MARGIN_RATIO)
+    width = TABLE_WIDTH_CM * (1 + 2 * DEFAULT_WIDTH_MARGIN_RATIO)
+    return math.sqrt(_polygon_area(roi.projected_polygon) * BALL_DIAMETER_CM ** 2
+                     / (length * width))
+
+
+def roi_model_scale(roi: "AnalysisRoi") -> float:
+    """BlurBall input pixels per reference pixel that put the ball at TARGET_BALL_MODEL_PIXELS."""
+    if ROI_MODEL_SCALE_OVERRIDE is not None:
+        return ROI_MODEL_SCALE_OVERRIDE
+    per_reference = MODEL_REFERENCE_WIDTH / roi.source_width
+    ball = ball_source_pixels(roi) * per_reference
+    if not ball > 0:
+        return DEFAULT_ROI_MODEL_SCALE
+    return min(MAX_ROI_MODEL_SCALE, max(MIN_ROI_MODEL_SCALE, TARGET_BALL_MODEL_PIXELS / ball))
 
 
 @dataclass(frozen=True)
@@ -138,9 +176,11 @@ def model_dimensions(
     if roi.width <= 0 or roi.height <= 0:
         raise AnalysisRoiError("The analysis ROI has no pixels.")
 
+    scale = roi_model_scale(roi)
+
     def scaled_stride_size(raw_size: float) -> int:
         base_size = math.ceil(raw_size / MODEL_STRIDE) * MODEL_STRIDE
-        scaled_size = base_size * DEFAULT_ROI_MODEL_SCALE
+        scaled_size = base_size * scale
         nearest_integer = round(scaled_size)
         if math.isclose(scaled_size, nearest_integer, abs_tol=1e-9):
             scaled_size = nearest_integer
