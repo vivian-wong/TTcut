@@ -29,7 +29,7 @@ export const reviewDraftSchema = z.object({
   match_score: z.object({
     names: z.tuple([z.string().max(64), z.string().max(64)]),
     text: z.string().max(200),
-    firstServer: z.enum(['a', 'b']).optional(),
+    firstServer: z.enum(['a', 'b', 'near', 'far']).optional(),
   }).strict(),
 }).strict();
 

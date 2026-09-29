@@ -79,16 +79,16 @@ describe('settings migration', () => {
     expect(JSON.parse(await readFile(path.join(state.userData, 'settings.json'), 'utf8'))).not.toHaveProperty('ball_model_profile');
   });
 
-  it('persists only the selected analysis mode', async () => {
+  it('always analyses with the full pass, even if two-stage was saved', async () => {
     await writeFile(path.join(state.userData, 'settings.json'), JSON.stringify({
       language: 'zh-CN', calibration_method: 'automatic', pre_roll_seconds: 2.5, post_roll_seconds: 2,
       analysis_mode: 'two_stage', blurball_confidence_threshold: 0.4,
     }), 'utf8');
-    await expect(loadSettings()).resolves.toMatchObject({ analysis_mode: 'two_stage' });
+    await expect(loadSettings()).resolves.toMatchObject({ analysis_mode: 'full' });
     const settings = await loadSettings();
     await saveSettings(settings);
     const persisted = JSON.parse(await readFile(path.join(state.userData, 'settings.json'), 'utf8')) as Record<string, unknown>;
-    expect(persisted.analysis_mode).toBe('two_stage');
+    expect(persisted.analysis_mode).toBe('full');
     expect(persisted).not.toHaveProperty('blurball_confidence_threshold');
   });
 });

@@ -17,10 +17,11 @@ const api: TTcutApi = {
   pathForDroppedFile: (file: File) => webUtils.getPathForFile(file),
   acceptDroppedVideo: (path: string) => ipcRenderer.invoke(IPC.videoAcceptDrop, path),
   probeVideo: (path: string) => ipcRenderer.invoke(IPC.videoProbe, path),
-  startAutoCalibration: (input: { videoPath: string; device: 'auto' | 'cuda' | 'mps' | 'cpu' }) => (
+  joinVideos: (paths: string[]) => ipcRenderer.invoke(IPC.videosJoin, { paths }),
+  startAutoCalibration: (input: { videoPath: string; device: 'auto' | 'cuda' | 'mps' | 'cpu'; tableWindowSeconds?: number }) => (
     ipcRenderer.invoke(IPC.calibrationStart, input)
   ),
-  startAnalysis: (input: { videoPath: string; calibrationChoice: CalibrationChoice; device: 'auto' | 'cuda' | 'mps' | 'cpu'; historyVisibility: 'visible' | 'deferred'; analysisMode: BlurBallAnalysisMode; blurballConfidenceThreshold: number; blurballStage1ConfidenceThreshold: number; blurballStage2ConfidenceThreshold: number }) => (
+  startAnalysis: (input: { videoPath: string; calibrationChoice: CalibrationChoice | null; device: 'auto' | 'cuda' | 'mps' | 'cpu'; historyVisibility: 'visible' | 'deferred'; analysisMode: BlurBallAnalysisMode; blurballConfidenceThreshold: number; blurballStage1ConfidenceThreshold: number; blurballStage2ConfidenceThreshold: number }) => (
     ipcRenderer.invoke(IPC.analysisStart, input)
   ),
   startExport: (input: ExportRequest) => ipcRenderer.invoke(IPC.exportStart, input),

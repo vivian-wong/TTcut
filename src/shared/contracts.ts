@@ -420,7 +420,8 @@ export const historyRecordSchema = z.object({
   id: z.string().uuid(),
   analyzed_at: z.string().min(1),
   source: historySourceSchema,
-  calibration: calibrationSchema,
+  // null for a manual cut, which never looks for the table
+  calibration: calibrationSchema.nullable(),
   analysis: analysisResultSchema,
   visible_in_history: z.boolean().default(true),
   completion_kind: z.enum(['analysis', 'export']).default('analysis'),

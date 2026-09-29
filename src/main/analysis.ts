@@ -166,7 +166,9 @@ export async function startAnalysis(
   window: BrowserWindow,
   value: {
     videoPath: string;
-    calibrationChoice: CalibrationChoice;
+    // null is a manual cut: the video is prepared and saved with no rallies, and neither the
+    // table nor the ball is looked for, so the operator marks every rally themselves.
+    calibrationChoice: CalibrationChoice | null;
     device: 'auto' | 'cuda' | 'mps' | 'cpu';
     historyVisibility: 'visible' | 'deferred';
     analysisMode: BlurBallAnalysisMode;
@@ -177,7 +179,8 @@ export async function startAnalysis(
 ): Promise<string> {
   if (hasActiveTasks()) throw new Error('TASK_BUSY');
   let sourceMetadata = await probeVideo(value.videoPath);
-  if ((value.calibrationChoice.method === 'manual' || value.calibrationChoice.method === 'precalibrated')
+  if (value.calibrationChoice
+    && (value.calibrationChoice.method === 'manual' || value.calibrationChoice.method === 'precalibrated')
     && (sourceMetadata.width !== value.calibrationChoice.calibration.video_width
       || sourceMetadata.height !== value.calibrationChoice.calibration.video_height)) {
     throw new Error('INVALID_CALIBRATION');
@@ -185,8 +188,8 @@ export async function startAnalysis(
   const taskId = randomUUID();
   const requestedDevice = requestedAnalysisDevice(value.device);
   const analysisComponents = await resolveUsableAnalysisComponents(requestedDevice);
-  if (!analysisComponents.python) throw new Error('RUNTIME_MISSING');
-  const python = analysisComponents.python;
+  if (value.calibrationChoice && !analysisComponents.python) throw new Error('RUNTIME_MISSING');
+  const python = analysisComponents.python ?? '';
   const mediaComponents = await resolveUsableMediaComponents();
   const encoder = mediaComponents.mediaEncoder === 'unavailable' ? null : mediaComponents.mediaEncoder;
   const controller = beginTrackedTask(taskId);
@@ -195,8 +198,8 @@ export async function startAnalysis(
 
   void (async () => {
     try {
-      let calibrationChoice: CalibrationChoice = value.calibrationChoice;
-      if (calibrationChoice.method === 'automatic') {
+      let calibrationChoice: CalibrationChoice | null = value.calibrationChoice;
+      if (calibrationChoice?.method === 'automatic') {
         const calibrationRequest = analysisRequestSchema.parse({
           schema_version: 1,
           task_id: taskId,
@@ -226,8 +229,8 @@ export async function startAnalysis(
       // again after calibration so VFR detection and the cache identity belong
       // to the exact source that will enter the processing stage.
       sourceMetadata = await probeVideo(value.videoPath, controller.signal);
-      if (sourceMetadata.width !== calibrationChoice.calibration.video_width
-        || sourceMetadata.height !== calibrationChoice.calibration.video_height) {
+      if (calibrationChoice && (sourceMetadata.width !== calibrationChoice.calibration.video_width
+        || sourceMetadata.height !== calibrationChoice.calibration.video_height)) {
         throw workerFailure('INVALID_CALIBRATION', 'The source dimensions changed during calibration.');
       }
 
@@ -255,7 +258,7 @@ export async function startAnalysis(
             taskId,
             kind: 'analysis',
             stage: 'video_normalization',
-            percent: value.calibrationChoice.method === 'automatic' ? 5 : 0,
+            percent: value.calibrationChoice?.method === 'automatic' ? 5 : 0,
           },
         });
         processing = {
@@ -274,7 +277,7 @@ export async function startAnalysis(
             taskId,
             kind: 'analysis',
             stage: 'video_normalization',
-            percent: value.calibrationChoice.method === 'automatic' ? 30 : 25,
+            percent: value.calibrationChoice?.method === 'automatic' ? 30 : 25,
           },
         });
       } else {
@@ -285,7 +288,7 @@ export async function startAnalysis(
               taskId,
               kind: 'analysis',
               stage: 'video_normalization',
-              percent: value.calibrationChoice.method === 'automatic' ? 5 : 0,
+              percent: value.calibrationChoice?.method === 'automatic' ? 5 : 0,
             },
           });
           processing = await prepareProcessingMedia(
@@ -300,7 +303,7 @@ export async function startAnalysis(
                 taskId,
                 kind: 'analysis',
                 stage: 'video_normalization',
-                percent: (value.calibrationChoice.method === 'automatic' ? 5 : 0) + percent * 0.25,
+                percent: (value.calibrationChoice?.method === 'automatic' ? 5 : 0) + percent * 0.25,
               },
             }),
           );
@@ -328,12 +331,36 @@ export async function startAnalysis(
               taskId,
               kind: 'analysis',
               stage: 'video_normalization',
-              percent: value.calibrationChoice.method === 'automatic' ? 30 : 25,
+              percent: value.calibrationChoice?.method === 'automatic' ? 30 : 25,
             },
           });
         }
       }
       if (!processing) throw workerFailure('CFR_PROCESSING_MEDIA_MISSING', 'Processing media was not prepared.');
+      const processingInfo = {
+        mode: processing.mode,
+        target_fps_ratio: processing.targetFpsRatio,
+        encoder: processing.encoder,
+        warning_code: processing.warningCode,
+      };
+      if (!calibrationChoice) {
+        const data = analysisResultSchema.parse({
+          schema_version: 1,
+          video: processing.metadata,
+          source_video: sourceMetadata,
+          processing: processingInfo,
+          rallies: [],
+          bounce_times_seconds: [],
+        });
+        if (controller.cancelRequested || controller.signal.aborted) {
+          throw workerFailure('ANALYSIS_CANCELLED', 'Analysis was cancelled.', { cancelled: true });
+        }
+        const record = await getHistoryStore().upsert(data, null, true)
+          .catch((error: unknown) => { throw workerFailure('ANALYSIS_SAVE_FAILED', error instanceof Error ? error.message : String(error)); });
+        historySaved = true;
+        send(window, { type: 'analysis-result', taskId, analysisId: record.id, calibration: null, data });
+        return;
+      }
       const request = analysisRequestSchema.parse({
         schema_version: 2,
         task_id: taskId,
@@ -361,7 +388,7 @@ export async function startAnalysis(
           window,
           taskId,
           event,
-          value.calibrationChoice.method,
+          value.calibrationChoice!.method,
           value.analysisMode,
           sourceMetadata.variable_frame_rate ? 'normalized' : 'source',
         ),
@@ -370,12 +397,7 @@ export async function startAnalysis(
         ...workerResult,
         video: processing.metadata,
         source_video: sourceMetadata,
-        processing: {
-          mode: processing.mode,
-          target_fps_ratio: processing.targetFpsRatio,
-          encoder: processing.encoder,
-          warning_code: processing.warningCode,
-        },
+        processing: processingInfo,
       });
       const calibration: Calibration | undefined = data.calibration ?? calibrationChoice.calibration;
       if (!calibration) throw workerFailure('ANALYSIS_CALIBRATION_MISSING', 'Worker did not return calibration.');

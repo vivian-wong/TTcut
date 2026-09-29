@@ -46,7 +46,7 @@ export type PendingComponentImport = {
 
 export type AppEvent =
   | { type: 'progress'; data: TaskProgress }
-  | { type: 'analysis-result'; taskId: string; analysisId: string; calibration: Calibration; data: AnalysisResultV1 }
+  | { type: 'analysis-result'; taskId: string; analysisId: string; calibration: Calibration | null; data: AnalysisResultV1 }
   | { type: 'calibration-result'; taskId: string; calibration: Calibration; tableAnalysis: TableAnalysis }
   | { type: 'export-result'; taskId: string; data: ExportResult }
   | {
@@ -70,7 +70,7 @@ export type HistoryOpenResultV1 = {
   analysisId: string;
   video: SelectedVideo;
   analysis: AnalysisResultV1;
-  calibration: Calibration;
+  calibration: Calibration | null;
 };
 
 export interface TTcutApi {
@@ -87,13 +87,18 @@ export interface TTcutApi {
   pathForDroppedFile(file: File): string;
   acceptDroppedVideo(path: string): Promise<SelectedVideo>;
   probeVideo(path: string): Promise<VideoMetadata>;
+  /** Joins recordings end to end into one video next to the first one. */
+  joinVideos(paths: string[]): Promise<{ video: SelectedVideo; firstPartSeconds: number; partCount: number }>;
   startAutoCalibration(input: {
     videoPath: string;
     device: 'auto' | 'cuda' | 'mps' | 'cpu';
+    /** Look for the table only in the first this-many seconds (the first of several joined videos). */
+    tableWindowSeconds?: number;
   }): Promise<string>;
   startAnalysis(input: {
     videoPath: string;
-    calibrationChoice: CalibrationChoice;
+    /** null for a manual cut: no table or rally detection */
+    calibrationChoice: CalibrationChoice | null;
     device: 'auto' | 'cuda' | 'mps' | 'cpu';
     historyVisibility: 'visible' | 'deferred';
     analysisMode: BlurBallAnalysisMode;
@@ -146,5 +151,5 @@ export type ReviewDraft = {
   saved_at: string;
   clips: import('../domain/custom-clips').CustomRallyClip[];
   reasons: [string, import('../domain/review-labels').RemovalReason][];
-  match_score: { names: [string, string]; text: string; firstServer?: 'a' | 'b' | undefined };
+  match_score: { names: [string, string]; text: string; firstServer?: 'a' | 'b' | 'near' | 'far' | undefined };
 };

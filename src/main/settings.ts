@@ -47,9 +47,9 @@ export async function loadSettings(): Promise<AppSettings> {
       post_roll_seconds: stale || !POST_ROLL_VALUES.includes(Number(raw.post_roll_seconds) as never)
         ? defaults.post_roll_seconds
         : raw.post_roll_seconds,
-      analysis_mode: raw.analysis_mode === 'two_stage' || raw.analysis_mode === 'full'
-        ? raw.analysis_mode
-        : defaults.analysis_mode,
+      // Always the full pass. Two-stage skipped player pose and missed 12 of 80 rallies on a
+      // match where the full pass missed 3; the setting that chose it is gone.
+      analysis_mode: 'full',
       settings_version: SETTINGS_VERSION,
     });
     if (stale || Object.hasOwn(raw, 'ball_model_profile')) {

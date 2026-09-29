@@ -2,7 +2,6 @@ import { SETTINGS_VERSION } from '../src/shared/contracts';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/renderer/App';
-import { SUPPORT_PROMPT_SNOOZE_MS, SUPPORT_PROMPT_SNOOZE_STORAGE_KEY } from '../src/domain/support-prompt';
 import type { AppEvent, BootstrapData, SelectedVideo, TTcutApi } from '../src/shared/api';
 import type { TableAnalysis, VideoMetadata } from '../src/shared/contracts';
 
@@ -122,6 +121,10 @@ describe('App workflow notices and multi-task entry', () => {
       openReviewLabels: vi.fn().mockResolvedValue(undefined),
       burnScoreOverlay: vi.fn(),
       selectVideos,
+      joinVideos: vi.fn().mockResolvedValue({
+        video: { path: 'C:\\video\\IMG_2 - joined.mp4', name: 'IMG_2 - joined.mp4', size: 300, mediaUrl: 'ttcut-media://joined' },
+        firstPartSeconds: 600, partCount: 2,
+      }),
       probeVideo: vi.fn((path: string) => Promise.resolve(metadata(path))),
       startAutoCalibration: vi.fn().mockResolvedValue('calibration-task-1'),
       startAnalysis: vi.fn().mockResolvedValue('analysis-task-1'),
@@ -204,8 +207,7 @@ describe('App workflow notices and multi-task entry', () => {
     render(<App />);
 
     fireEvent.click(await screen.findByRole('button', { name: '设置' }));
-    expect(screen.getByRole('heading', { name: '分析精度' })).toBeVisible();
-    expect(screen.getByText('高精模式识别精度很高，花费时间增长。')).toBeVisible();
+    expect(screen.queryByRole('heading', { name: '分析精度' })).toBeNull();
     expect(screen.queryByRole('slider')).toBeNull();
     expect(window.ttcut.saveSettings).not.toHaveBeenCalled();
 
@@ -221,18 +223,6 @@ describe('App workflow notices and multi-task entry', () => {
       blurballStage1ConfidenceThreshold: 0.3,
       blurballStage2ConfidenceThreshold: 0.5,
     })));
-  });
-
-  it('switches analysis precision without exposing threshold controls', async () => {
-    render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: '设置' }));
-    fireEvent.click(screen.getByRole('radio', { name: '高精' }));
-
-    await waitFor(() => expect(screen.queryByRole('slider')).toBeNull());
-    expect(window.ttcut.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ analysis_mode: 'two_stage' }));
-
-    fireEvent.click(screen.getByRole('radio', { name: '默认' }));
-    await waitFor(() => expect(screen.queryByRole('slider')).toBeNull());
   });
 
   it('replaces release notes with an author-contact QR tooltip', async () => {
@@ -468,6 +458,46 @@ describe('App workflow notices and multi-task entry', () => {
     expect(window.ttcut.loadReviewDraft).toHaveBeenCalledWith(id);
   });
 
+  it('joins several videos in file-name order and finds the table in the first', async () => {
+    bootstrap.settings.language = 'en';
+    selectVideos.mockResolvedValue([
+      { path: 'C:\\video\\IMG_10.mp4', name: 'IMG_10.mp4', size: 100, mediaUrl: 'ttcut-media://10' },
+      { path: 'C:\\video\\IMG_2.mp4', name: 'IMG_2.mp4', size: 100, mediaUrl: 'ttcut-media://2' },
+    ]);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Join several videos into one match' }));
+    const items = await screen.findAllByRole('listitem');
+    expect(items.map((item) => item.querySelector('strong')?.textContent)).toEqual(['IMG_2.mp4', 'IMG_10.mp4']);
+    fireEvent.click(screen.getByRole('button', { name: 'Join 2 videos' }));
+    await waitFor(() => expect(window.ttcut.joinVideos).toHaveBeenCalledWith(['C:\\video\\IMG_2.mp4', 'C:\\video\\IMG_10.mp4']));
+    fireEvent.click(await screen.findByRole('button', { name: 'Analyze' }));
+    await waitFor(() => expect(window.ttcut.startAutoCalibration).toHaveBeenCalledWith(expect.objectContaining({
+      videoPath: 'C:\\video\\IMG_2 - joined.mp4', tableWindowSeconds: 600,
+    })));
+  });
+
+  it('manual cut skips detection and opens an empty review', async () => {
+    bootstrap.settings.language = 'en';
+    const selected = { path: 'C:\\video\\manual.mp4', name: 'manual.mp4', size: 100, mediaUrl: 'ttcut-media://manual' };
+    selectVideos.mockResolvedValue([selected]);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      setTransform: vi.fn(), clearRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), fillText: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose or drop a file here' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Manual cut' }));
+    await waitFor(() => expect(window.ttcut.startAnalysis).toHaveBeenCalledWith(expect.objectContaining({
+      videoPath: selected.path, calibrationChoice: null,
+    })));
+    expect(window.ttcut.startAutoCalibration).not.toHaveBeenCalled();
+    act(() => taskListener?.({
+      type: 'analysis-result', taskId: 'analysis-task-1', analysisId: '11111111-1111-4111-8111-111111111111', calibration: null,
+      data: { schema_version: 1, video: metadata(selected.path), rallies: [] },
+    }));
+    expect(await screen.findByRole('button', { name: 'Add rally' })).toBeVisible();
+    expect(screen.queryByRole('checkbox', { name: 'Rally 1' })).toBeNull();
+  });
+
   it('undoes and redoes review edits with Command-Z', async () => {
     bootstrap.settings.language = 'en';
     const selected = { path: 'C:\\video\\first.mp4', name: 'first.mp4', size: 100, mediaUrl: 'ttcut-media://first' };
@@ -683,7 +713,7 @@ describe('App workflow notices and multi-task entry', () => {
     expect(screen.getAllByRole('checkbox', { name: /Rally/ }).every((input) => (input as HTMLInputElement).checked)).toBe(true);
   });
 
-  it('keeps the export support prompt visible across pages until it is rejected', async () => {
+  it('never shows a support prompt after an export', async () => {
     render(<App />);
     await screen.findByRole('heading', { name: '选择比赛视频' });
 
@@ -707,55 +737,6 @@ describe('App workflow notices and multi-task entry', () => {
     }));
 
     expect(await screen.findByRole('status')).toHaveTextContent('+2.13');
-    const prompt = await screen.findByRole('region', { name: '使用与赞助提示' });
-    expect(within(prompt).getByText((_content, element) => element?.textContent === (
-      '如果使用中遇到问题请联系作者。\n\n如果软件对您有帮助希望可以赞助我，感谢'
-    ))).toBeVisible();
-
-    fireEvent.click(screen.getByRole('button', { name: '设置' }));
-    expect(prompt).toBeVisible();
-
-    fireEvent.click(within(prompt).getByRole('button', { name: '前往赞助' }));
-    expect(window.ttcut.openExternalUrl).toHaveBeenCalledWith('https://ifdian.net/a/weiye');
-
-    fireEvent.click(within(prompt).getByRole('button', { name: '拒绝' }));
-    expect(screen.queryByRole('region', { name: '使用与赞助提示' })).toBeNull();
-  });
-
-  it('honors the adjacent thirty-day rejection option on later exports', async () => {
-    const now = 1_800_000_000_000;
-    vi.spyOn(Date, 'now').mockReturnValue(now);
-    render(<App />);
-    await screen.findByRole('heading', { name: '选择比赛视频' });
-
-    const finishExport = () => act(() => taskListener?.({
-      type: 'export-result',
-      taskId: 'export-task-1',
-      data: {
-        taskId: 'export-task-1',
-        analysisId: '11111111-1111-4111-8111-111111111111',
-        outputPath: 'C:\\video\\first_TTcut.mp4',
-        outputName: 'first_TTcut.mp4',
-        mediaUrl: 'ttcut-media://output',
-        timing: {
-          targetSeconds: 100,
-          actualSeconds: 100.05,
-          driftSeconds: 0.05,
-          allowedDriftSeconds: 0.1,
-          segmentCount: 1,
-        },
-      },
-    }));
-
-    finishExport();
-    const prompt = await screen.findByRole('region', { name: '使用与赞助提示' });
-    fireEvent.click(within(prompt).getByRole('button', { name: '更多拒绝选项' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: '30天内不再显示' }));
-
-    expect(window.localStorage.getItem(SUPPORT_PROMPT_SNOOZE_STORAGE_KEY)).toBe(String(now + SUPPORT_PROMPT_SNOOZE_MS));
-    expect(screen.queryByRole('region', { name: '使用与赞助提示' })).toBeNull();
-
-    finishExport();
     expect(screen.queryByRole('region', { name: '使用与赞助提示' })).toBeNull();
   });
 

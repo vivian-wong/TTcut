@@ -54,6 +54,35 @@ describe('review flags', () => {
   });
 });
 
+describe('playback speed', () => {
+  it('switches the review video between 1x, 2x and 5x with the keys and the buttons', () => {
+    const { container } = render(<CustomCutPage video={{ path: '/m.mp4', name: 'm.mp4', size: 1, mediaUrl: 'ttcut-media://m' }} analysis={analysis}
+      clips={clips} translations={t} mediaAvailable onClipsChange={vi.fn()} onToggleAll={vi.fn()}
+      outputs={{ combined_video: true, rally_videos: false, premiere_xml: false }} onOutputsChange={vi.fn()} onExport={vi.fn()} />);
+    const player = container.querySelector('video')!;
+    fireEvent.keyDown(window, { key: '5' });
+    expect(player.playbackRate).toBe(5);
+    expect(screen.getByRole('button', { name: '5×' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.keyDown(window, { key: '2' });
+    expect(player.playbackRate).toBe(2);
+    fireEvent.click(screen.getByRole('button', { name: '1×' }));
+    expect(player.playbackRate).toBe(1);
+  });
+});
+
+describe('acting on the score', () => {
+  it('unchecks every clip the score says is not a point in one click', () => {
+    const onClipsChange = vi.fn();
+    render(<CustomCutPage video={{ path: '/m.mp4', name: 'm.mp4', size: 1, mediaUrl: 'ttcut-media://m' }} analysis={analysis}
+      clips={clips} translations={t} mediaAvailable onClipsChange={onClipsChange} onToggleAll={vi.fn()}
+      outputs={{ combined_video: true, rally_videos: false, premiere_xml: false }} onOutputsChange={vi.fn()} onExport={vi.fn()}
+      flags={new Map([['rally_002', 'not-point' as const], ['rally_003', 'check' as const]])} />);
+    fireEvent.click(screen.getByRole('button', { name: "Uncheck clips that aren't points (1)" }));
+    const next = onClipsChange.mock.calls[0]![0] as CustomRallyClip[];
+    expect(next.map((clip) => clip.selected)).toEqual([true, false, true]);
+  });
+});
+
 describe('score preview', () => {
   const spans = [{ start: 0, end: 5, board: { game: 0, games: [0, 0] as const, score: [0, 0] as const, serverIsA: true } }];
 

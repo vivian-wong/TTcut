@@ -24,6 +24,7 @@ import {
 import { IPC } from '../shared/ipc';
 import { startAnalysis } from './analysis';
 import { startAutoCalibration } from './calibration';
+import { joinVideos, joinVideosRequestSchema } from './join-videos';
 import { componentSetupInfo, loadComponentCatalog } from './component-catalog';
 import { recoverComponentInstallState, startAnalysisComponentInstall, startComponentImport, startMediaComponentInstall } from './component-manager';
 import { inspectComponents, managedComponentsRoot } from './components';
@@ -175,13 +176,27 @@ function registerIpc(): void {
   ipcMain.handle(IPC.calibrationStart, async (_event, value: unknown) => {
     if (!value || typeof value !== 'object') throw new Error('INVALID_REQUEST');
     const record = value as Record<string, unknown>;
-    if (Object.keys(record).length !== 2 || !Object.hasOwn(record, 'videoPath') || !Object.hasOwn(record, 'device')) {
+    const keys = Object.keys(record);
+    if (!keys.every((key) => key === 'videoPath' || key === 'device' || key === 'tableWindowSeconds')
+      || !Object.hasOwn(record, 'videoPath') || !Object.hasOwn(record, 'device')) {
       throw new Error('INVALID_REQUEST');
     }
     if (typeof record.videoPath !== 'string') throw new Error('INVALID_REQUEST');
     const device = record.device;
     if (device !== 'auto' && device !== 'cuda' && device !== 'mps' && device !== 'cpu') throw new Error('INVALID_REQUEST');
-    return startAutoCalibration(currentWindow(), { videoPath: record.videoPath, device });
+    const window = record.tableWindowSeconds;
+    if (window !== undefined && (typeof window !== 'number' || !Number.isFinite(window) || window <= 0)) throw new Error('INVALID_REQUEST');
+    return startAutoCalibration(currentWindow(), {
+      videoPath: record.videoPath, device, ...(window !== undefined ? { tableWindowSeconds: window } : {}),
+    });
+  });
+  ipcMain.handle(IPC.videosJoin, async (_event, value: unknown) => {
+    if (hasActiveTasks()) throw new Error('TASK_BUSY');
+    const { paths } = joinVideosRequestSchema.parse(value);
+    // each part must be a video file the operator could have picked
+    await Promise.all(paths.map((input) => selectedVideo(input)));
+    const joined = await joinVideos(paths);
+    return { video: await selectedVideo(joined.path), firstPartSeconds: joined.firstPartSeconds, partCount: joined.partCount };
   });
   ipcMain.handle(IPC.analysisStart, async (_event, value: unknown) => {
     if (!value || typeof value !== 'object') throw new Error('INVALID_REQUEST');
@@ -205,7 +220,7 @@ function registerIpc(): void {
       || !validateThreshold(blurballStage2ConfidenceThreshold)) throw new Error('INVALID_REQUEST');
     return startAnalysis(currentWindow(), {
       videoPath: record.videoPath,
-      calibrationChoice: calibrationChoiceSchema.parse(record.calibrationChoice),
+      calibrationChoice: record.calibrationChoice === null ? null : calibrationChoiceSchema.parse(record.calibrationChoice),
       device,
       historyVisibility,
       analysisMode: analysisMode as 'full' | 'two_stage',

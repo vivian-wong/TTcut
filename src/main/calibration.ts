@@ -5,6 +5,7 @@ import {
   analysisRequestSchema,
   calibrationResultSchema,
   workerEventSchema,
+  type VideoMetadata,
   type WorkerEventV1,
 } from '../shared/contracts';
 import type { AppEvent } from '../shared/api';
@@ -19,11 +20,26 @@ function send(window: BrowserWindow, event: AppEvent): void {
   if (!window.isDestroyed()) window.webContents.send(IPC.taskEvent, event);
 }
 
+export function tableSamplingMetadata(metadata: VideoMetadata, windowSeconds?: number) {
+  const window = windowSeconds !== undefined && windowSeconds > 0 && windowSeconds < metadata.duration_seconds
+    ? windowSeconds : null;
+  const frameCount = metadata.frame_count ?? null;
+  return {
+    duration_seconds: window ?? metadata.duration_seconds,
+    fps: metadata.fps,
+    frame_count: window !== null && frameCount !== null
+      ? Math.max(1, Math.min(frameCount, Math.floor(window * metadata.fps)))
+      : frameCount,
+    variable_frame_rate: metadata.variable_frame_rate,
+  };
+}
+
 export async function startAutoCalibration(
   window: BrowserWindow,
   value: {
     videoPath: string;
     device: 'auto' | 'cuda' | 'mps' | 'cpu';
+    tableWindowSeconds?: number;
   },
 ): Promise<string> {
   if (hasActiveTasks()) throw new Error('TASK_BUSY');
@@ -36,12 +52,8 @@ export async function startAutoCalibration(
     task_id: taskId,
     video_path: metadata.path,
     device: value.device,
-    video_metadata: {
-      duration_seconds: metadata.duration_seconds,
-      fps: metadata.fps,
-      frame_count: metadata.frame_count ?? null,
-      variable_frame_rate: metadata.variable_frame_rate,
-    },
+    // The table sampler spreads its frames over this span, so a window keeps it to the start.
+    video_metadata: tableSamplingMetadata(metadata, value.tableWindowSeconds),
     calibration_choice: { method: 'automatic' },
   });
   const child = spawnTracked(taskId, components.python, ['-m', 'ttcut_worker.calibration_worker'], {

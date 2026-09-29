@@ -9,10 +9,12 @@ import { drawScoreboard, renderScoreFrames } from './scoreboard';
 export type MatchScoreInput = {
   names: [string, string];
   text: string;
-  /** who served the first point, if the operator knows */
-  firstServer?: 'a' | 'b';
+  /** who served the first point, if the operator knows: by name, or by where they stood */
+  firstServer?: FirstServerChoice;
 };
 export type ClipFlag = 'not-point' | 'check';
+export type FirstServerChoice = 'a' | 'b' | 'near' | 'far';
+const FIRST_SERVER_CHOICES: readonly FirstServerChoice[] = ['a', 'b', 'near', 'far'];
 
 export const EMPTY_MATCH_SCORE: MatchScoreInput = { names: ['', ''], text: '' };
 
@@ -33,13 +35,15 @@ export function MatchScoreFields({ value, onChange, translations: t }: {
         <label className="match-score-server">
           <span>{t.firstServer}</span>
           <select aria-label={t.firstServer} value={value.firstServer ?? ''} onChange={(event) => {
-            const choice = event.currentTarget.value;
+            const choice = event.currentTarget.value as FirstServerChoice;
             const { firstServer: _previous, ...rest } = value;
-            onChange(choice === 'a' || choice === 'b' ? { ...rest, firstServer: choice } : rest);
+            onChange(FIRST_SERVER_CHOICES.includes(choice) ? { ...rest, firstServer: choice } : rest);
           }}>
             <option value="">{t.firstServerUnknown}</option>
             <option value="a">{value.names[0] || t.playerA}</option>
             <option value="b">{value.names[1] || t.playerB}</option>
+            <option value="near">{t.firstServerNear}</option>
+            <option value="far">{t.firstServerFar}</option>
           </select>
         </label>
       </div>
@@ -64,11 +68,16 @@ export function decodeClips(
   clips: readonly CustomRallyClip[],
   rallies: ReadonlyMap<string, Rally>,
   games: readonly GameScore[] | null,
-  firstServer?: 'a' | 'b',
+  firstServer?: FirstServerChoice,
+  nearSide?: 0 | 1,
 ): MatchReading | null {
   if (!games || !clips.length) return null;
-  return decodeMatch(clips.map((clip) => clipEvidence(clip, rallies)), games,
-    firstServer === undefined ? undefined : firstServer === 'a');
+  const hint = firstServer === 'a' || firstServer === 'b'
+    ? { firstServerIsA: firstServer === 'a' }
+    : (firstServer === 'near' || firstServer === 'far') && nearSide !== undefined
+      ? { firstServerSide: (firstServer === 'near' ? nearSide : 1 - nearSide) as 0 | 1 }
+      : {};
+  return decodeMatch(clips.map((clip) => clipEvidence(clip, rallies)), games, hint);
 }
 
 /** Review flags: what the score says is not a point, else what the analysis is unsure of. */

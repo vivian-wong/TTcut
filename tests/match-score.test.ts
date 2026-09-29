@@ -67,12 +67,21 @@ describe('decodeMatch', () => {
   });
 
   it('takes the operator at their word on who served first', () => {
-    const aFirst = decodeMatch(elevenLove, [[11, 0]], true);
-    const bFirst = decodeMatch(elevenLove, [[11, 0]], false);
+    const aFirst = decodeMatch(elevenLove, [[11, 0]], { firstServerIsA: true });
+    const bFirst = decodeMatch(elevenLove, [[11, 0]], { firstServerIsA: false });
     expect((aFirst?.clips[0] as ScoredClip).serverIsA).toBe(true);
     expect((bFirst?.clips[0] as ScoredClip).serverIsA).toBe(false);
     // the evidence says A served first, so insisting on B costs more
     expect(bFirst!.cost).toBeGreaterThan(aFirst!.cost);
+  });
+
+  it('takes "the player at this end served first" without knowing who that is', () => {
+    // A starts on side 1 in this data, so side 1 serving first means A did
+    const agrees = decodeMatch(elevenLove, [[11, 0]], { firstServerSide: 1 });
+    const disagrees = decodeMatch(elevenLove, [[11, 0]], { firstServerSide: 0 });
+    expect((agrees?.clips[0] as ScoredClip).serverIsA).toBe(true);
+    // forcing the first server onto the other end goes against the bounces, so costs more
+    expect(disagrees!.cost).toBeGreaterThan(agrees!.cost);
   });
 
   it('returns null when the clips cannot hold the score', () => {

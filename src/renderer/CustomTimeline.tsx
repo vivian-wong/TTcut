@@ -40,8 +40,22 @@ export function formatResizeDelta(value: number): string {
 }
 
 export function clipEdgeHitWidth(clipWidth: number): number {
+  return clipEdgeHitArea(clipWidth).width;
+}
+
+/**
+ * The grab area of one clip edge: `outset` pixels outside the clip and the rest inside. Next to
+ * a neighbouring clip the edge gets only its half of the gap, so the two handles never overlap
+ * (the later clip's handle used to cover the earlier one's end), and takes the difference from
+ * inside its own clip instead so it stays as easy to grab.
+ */
+export function clipEdgeHitArea(clipWidth: number, gapToNeighbour?: number): { outset: number; width: number } {
   const safeWidth = Number.isFinite(clipWidth) ? Math.max(0, clipWidth) : 0;
-  return CLIP_EDGE_HIT_OUTSET + Math.min(CLIP_EDGE_HIT_INSET, safeWidth / 2);
+  const outset = gapToNeighbour === undefined || !Number.isFinite(gapToNeighbour)
+    ? CLIP_EDGE_HIT_OUTSET
+    : Math.min(CLIP_EDGE_HIT_OUTSET, Math.max(0, gapToNeighbour) / 2);
+  const inset = Math.min(CLIP_EDGE_HIT_INSET + CLIP_EDGE_HIT_OUTSET - outset, safeWidth / 2);
+  return { outset, width: outset + inset };
 }
 
 export function shouldShowClipBoundaryMarkers(clipWidth: number): boolean {
@@ -451,11 +465,12 @@ export function CustomTimeline({
           {selectedClips.map((clip, index) => {
             const left = clip.start * pixelsPerSecond;
             const width = Math.max(1, (clip.end - clip.start) * pixelsPerSecond);
-            const edgeHitWidth = clipEdgeHitWidth(width);
             const showBoundaryMarkers = shouldShowClipBoundaryMarkers(width);
             const minimumDuration = 1 / Math.max(fps, 1);
             const previous = selectedClips[index - 1];
             const following = selectedClips[index + 1];
+            const startHit = clipEdgeHitArea(width, previous ? (clip.start - previous.end) * pixelsPerSecond : undefined);
+            const endHit = clipEdgeHitArea(width, following ? (following.start - clip.end) * pixelsPerSecond : undefined);
             const deleteTarget = toolMode === 'delete' && deleteTargetId === clip.clipId;
             return (
               <div key={clip.clipId} className={`timeline-clip${deleteTarget ? ' delete-target' : ''}`} data-clip-id={clip.clipId} data-rally-id={clip.sourceRallyId ?? undefined} style={{ left, width }} onPointerEnter={() => { if (toolMode === 'delete') setDeleteTargetId(clip.clipId); }} onPointerLeave={() => { if (deleteTargetId === clip.clipId) setDeleteTargetId(null); }} onPointerDown={(event) => {
@@ -465,11 +480,11 @@ export function CustomTimeline({
                 if (toolMode === 'add') { event.preventDefault(); event.stopPropagation(); return; }
                 onPlayClip(clip);
               }}>
-                {!toolMode ? <button type="button" className="clip-handle start" role="slider" aria-orientation="horizontal" aria-label={`${resizeStartLabel} ${clip.rallyIndex}`} aria-valuemin={previous?.end ?? 0} aria-valuemax={clip.end - minimumDuration} aria-valuenow={clip.start} style={{ left: -CLIP_EDGE_HIT_OUTSET, width: edgeHitWidth }} onPointerDown={(event) => beginResize(event, clip, 'start')} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize} onLostPointerCapture={endResize} onKeyDown={(event) => keyboardResize(event, clip, 'start')} /> : null}
+                {!toolMode ? <button type="button" className="clip-handle start" role="slider" aria-orientation="horizontal" aria-label={`${resizeStartLabel} ${clip.rallyIndex}`} aria-valuemin={previous?.end ?? 0} aria-valuemax={clip.end - minimumDuration} aria-valuenow={clip.start} style={{ left: -startHit.outset, width: startHit.width }} onPointerDown={(event) => beginResize(event, clip, 'start')} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize} onLostPointerCapture={endResize} onKeyDown={(event) => keyboardResize(event, clip, 'start')} /> : null}
                 {!deleteTarget ? <span>{clip.rallyIndex}</span> : null}
                 {deleteTarget ? <i className="timeline-delete-overlay"><TrashIcon /></i> : null}
                 {showBoundaryMarkers ? <><i className="clip-boundary-marker start" aria-hidden="true" /><i className="clip-boundary-marker end" aria-hidden="true" /></> : null}
-                {!toolMode ? <button type="button" className="clip-handle end" role="slider" aria-orientation="horizontal" aria-label={`${resizeEndLabel} ${clip.rallyIndex}`} aria-valuemin={clip.start + minimumDuration} aria-valuemax={following?.start ?? duration} aria-valuenow={clip.end} style={{ right: -CLIP_EDGE_HIT_OUTSET, width: edgeHitWidth }} onPointerDown={(event) => beginResize(event, clip, 'end')} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize} onLostPointerCapture={endResize} onKeyDown={(event) => keyboardResize(event, clip, 'end')} /> : null}
+                {!toolMode ? <button type="button" className="clip-handle end" role="slider" aria-orientation="horizontal" aria-label={`${resizeEndLabel} ${clip.rallyIndex}`} aria-valuemin={clip.start + minimumDuration} aria-valuemax={following?.start ?? duration} aria-valuenow={clip.end} style={{ right: -endHit.outset, width: endHit.width }} onPointerDown={(event) => beginResize(event, clip, 'end')} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize} onLostPointerCapture={endResize} onKeyDown={(event) => keyboardResize(event, clip, 'end')} /> : null}
               </div>
             );
           })}

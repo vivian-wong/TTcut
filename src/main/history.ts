@@ -192,7 +192,7 @@ export class HistoryStore {
 
   async upsert(
     analysis: AnalysisResultV1,
-    calibration: Calibration,
+    calibration: Calibration | null,
     visibleInHistory = true,
   ): Promise<HistoryRecordV1> {
     const source = await this.sourceFor(analysis.source_video?.path ?? analysis.video.path);

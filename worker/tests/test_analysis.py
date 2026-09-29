@@ -398,3 +398,32 @@ def test_worker_falls_back_to_the_ball_alone_when_pose_fails(monkeypatch, capsys
     assert segmentation["player_pose"] is False
     assert segmentation["lead_out_seconds"] == DEFAULT_RALLY_PARAMS.lead_out_seconds
     assert "pose unavailable" in capsys.readouterr().err
+
+
+def test_a_precalibrated_run_uses_the_table_step_s_net_axis(monkeypatch):
+    # The app finds the table first and hands its analysis over; the net axis recovered there
+    # must reach the segmenter instead of being re-guessed from the outline's aspect.
+    from ttcut_worker import worker as worker_module
+
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def fake_resolve(calibration_value, table_analysis):
+        seen["table_analysis"] = table_analysis
+        raise Stop
+
+    monkeypatch.setattr(worker_module, "resolve_net_geometry", fake_resolve)
+    request = valid_request()
+    analysis = {"schema_version": 1, "table_recovery": {"method": "net_sides_half", "net_error_cm": 6.3, "net_axis": "length"}}
+    request["calibration_choice"] = {
+        "method": "precalibrated",
+        "calibration": valid_request()["calibration_choice"]["calibration"],
+        "table_analysis": analysis,
+    }
+    try:
+        analyze(request)
+    except Stop:
+        pass
+    assert seen["table_analysis"] is analysis

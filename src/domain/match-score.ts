@@ -203,20 +203,24 @@ function decodeHypothesis(clips: readonly ClipEvidence[], games: readonly GameSc
   return { cost, steps, layout };
 }
 
-/**
- * The cheapest consistent reading, or null if the clips cannot account for the score.
- * `firstServerIsA`, when the operator knows it, rules out half the readings: which end each
- * player starts at is then the only thing left to infer from the bounces.
- */
+/** What the operator knows about the first point, each ruling out half the readings. */
+export type FirstServeHint = {
+  firstServerIsA?: boolean;     // "Viv served first"
+  firstServerSide?: Side;       // "the player nearest the camera served first"
+};
+
+/** The cheapest consistent reading, or null if the clips cannot account for the score. */
 export function decodeMatch(
   clips: readonly ClipEvidence[],
   games: readonly GameScore[],
-  firstServerIsA?: boolean,
+  hint: FirstServeHint = {},
 ): MatchReading | null {
   let best: NonNullable<ReturnType<typeof decodeHypothesis>> | null = null;
-  const servers = firstServerIsA === undefined ? ([0, 1] as const) : ([firstServerIsA ? 1 : 0] as const);
   for (const aSideFirstGame of [0, 1] as const) {
-    for (const aServesFirst of servers) {
+    for (const aServesFirst of [0, 1] as const) {
+      if (hint.firstServerIsA !== undefined && Boolean(aServesFirst) !== hint.firstServerIsA) continue;
+      const firstServerSide = aServesFirst ? aSideFirstGame : ((aSideFirstGame ^ 1) as Side);
+      if (hint.firstServerSide !== undefined && firstServerSide !== hint.firstServerSide) continue;
       const outcome = decodeHypothesis(clips, games, { aSideFirstGame, aServesFirst });
       if (outcome && (!best || outcome.cost < best.cost)) best = outcome;
     }

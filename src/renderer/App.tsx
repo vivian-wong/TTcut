@@ -19,13 +19,11 @@ import type { AppEvent, BootstrapData, PendingComponentImport, SelectedVideo } f
 import { DONATION_URL, GITHUB_URL, RELEASES_URL, WEBSITE_URL } from '../shared/urls';
 import { formatTimestamp } from '../domain/time';
 import { createCustomClipDraft, customExportSegments, setCustomClipSelected, type CustomRallyClip } from '../domain/custom-clips';
-import { validateCalibration } from '../domain/calibration';
+import { cameraNearSide, validateCalibration } from '../domain/calibration';
 import { isSupportedVideoFileName } from '../domain/video-input';
-import { isSupportPromptSuppressed, suppressSupportPromptForThirtyDays } from '../domain/support-prompt';
 import { interpolate, messages, type Language, type Messages } from './i18n';
 import { MultiTaskPage } from './MultiTaskPage';
 import { CalibrationSurface } from './CalibrationSurface';
-import { SupportPrompt } from './SupportPrompt';
 import { CustomCutPage } from './CustomCutPage';
 import { decodeClips, EMPTY_MATCH_SCORE, MatchScoreFields, reviewFlags, ScorePreview, useRallyIndex, type MatchScoreInput } from './MatchScore';
 import { parseMatchScore } from '../domain/match-score';
@@ -38,7 +36,7 @@ import ttcutIcon from './assets/ttcut-icon.png';
 import contactAuthorQr from './assets/contact-author-qr.png';
 
 type View = 'auto' | 'history' | 'settings' | 'multi';
-type Step = 'select' | 'calibrate' | 'analyzing' | 'empty' | 'mode' | 'custom' | 'cutting' | 'complete' | 'error';
+type Step = 'select' | 'join' | 'joining' | 'calibrate' | 'analyzing' | 'empty' | 'mode' | 'custom' | 'cutting' | 'complete' | 'error';
 type VideoTaskOwner = 'single' | 'multi' | null;
 type PointName = keyof Calibration['points'];
 
@@ -94,6 +92,10 @@ export function App() {
   });
   const [view, setView] = useState<View>('auto');
   const [step, setStep] = useState<Step>('select');
+  // several recordings of one match, in the order they will be joined
+  const [joinParts, setJoinParts] = useState<SelectedVideo[]>([]);
+  // for a joined video: the first part's length, where the table is looked for
+  const [tableWindowSeconds, setTableWindowSeconds] = useState<number | null>(null);
   const [video, setVideo] = useState<SelectedVideo | null>(null);
   const [metadata, setMetadata] = useState<VideoMetadata | null>(null);
   const [points, setPoints] = useState<Partial<Record<PointName, [number, number]>>>({});
@@ -137,7 +139,6 @@ export function App() {
   const [exportResult, setExportResult] = useState<ExportResult | null>(null);
   const [error, setError] = useState<{ code: string; recoveredOutputPath?: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [supportPromptVisible, setSupportPromptVisible] = useState(false);
   const [closeDialog, setCloseDialog] = useState(false);
   const [languageTransition, setLanguageTransition] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -170,9 +171,6 @@ export function App() {
       : bootstrap.platformCompatibility.reason === 'probe_failed'
         ? t.platformProbeFailedDetail
         : t.platformUnsupportedDetail;
-  const showSupportPrompt = useCallback(() => {
-    if (!isSupportPromptSuppressed()) setSupportPromptVisible(true);
-  }, []);
 
   useEffect(() => {
     void window.ttcut.bootstrap().then((data) => {
@@ -218,8 +216,9 @@ export function App() {
             ? `固定帧率预处理失败，已使用原始可变帧率视频继续分析（${event.data.processing.warning_code ?? 'CFR_FALLBACK'}）。`
             : `CFR preprocessing failed; analysis continued with the original VFR video (${event.data.processing.warning_code ?? 'CFR_FALLBACK'}).`);
         }
-        setPoints(event.calibration.points);
-        if (event.data.rallies.length) enterReview(event.data);
+        setPoints(event.calibration?.points ?? {});
+        // a manual cut has no calibration and opens the review page empty
+        if (event.data.rallies.length || !event.calibration) enterReview(event.data);
         else setStep('empty');
       } else if (event.type === 'calibration-result') {
         setActiveTask(null);
@@ -233,7 +232,6 @@ export function App() {
         if (videoTaskOwnerRef.current === 'single') updateVideoTaskOwner(null);
         setExportResult(event.data);
         setStep('complete');
-        showSupportPrompt();
       } else if (event.type === 'component-result') {
         setupTaskRef.current = null;
         setSetupTask(null);
@@ -287,7 +285,7 @@ export function App() {
     const removeUpdate = window.ttcut.onUpdateState(setUpdateState);
     void window.ttcut.getUpdateState().then(setUpdateState);
     return () => { removeTask(); removeClose(); removeUpdate(); };
-  }, [showSupportPrompt, updateVideoTaskOwner]);
+  }, [updateVideoTaskOwner]);
 
   useEffect(() => { settingsRef.current = settings; }, [settings]);
   useEffect(() => {
@@ -304,6 +302,7 @@ export function App() {
   }, [updateState]);
 
   const reset = useCallback(() => {
+    setJoinParts([]); setTableWindowSeconds(null);
     setStep('select'); setVideo(null); setMetadata(null); setPoints({}); setAnalysis(null); setAnalysisId(null); setForceManual(false);
     setAnalysisWarning(null);
     setMode('all'); setThreshold(5); setCustomDraft(null); setCustomOutputs({ combined_video: true, rally_videos: false, premiere_xml: false }); setProgress({ percent: 0, stage: 'probe' });
@@ -317,6 +316,7 @@ export function App() {
     try {
       const info = await window.ttcut.probeVideo(selected.path);
       setVideo(selected); setMetadata(info); setPoints({}); setAnalysis(null); setAnalysisId(null); setAnalysisWarning(null); setForceManual(false); setError(null); setStep('calibrate'); setView('auto');
+      setTableWindowSeconds(null);
     } catch (caught) {
       setError({ code: errorCode(caught) }); setStep('error');
     }
@@ -334,6 +334,31 @@ export function App() {
     setView('multi');
   };
   const choose = async () => acceptVideos(await window.ttcut.selectVideos());
+  const chooseJoinParts = async () => {
+    const selected = await window.ttcut.selectVideos();
+    if (selected.length === 1) { await acceptVideo(selected[0] ?? null); return; }
+    if (!selected.length) return;
+    setJoinParts([...selected].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })));
+    setStep('join');
+  };
+  const moveJoinPart = (index: number, by: -1 | 1) => setJoinParts((parts) => {
+    const next = [...parts];
+    const [part] = next.splice(index, 1);
+    next.splice(index + by, 0, part!);
+    return next;
+  });
+  const joinSelected = async () => {
+    if (joinParts.length < 2) return;
+    setStep('joining');
+    try {
+      const joined = await window.ttcut.joinVideos(joinParts.map((part) => part.path));
+      await acceptVideo(joined.video);
+      setTableWindowSeconds(joined.firstPartSeconds);
+      setJoinParts([]);
+    } catch (caught) {
+      setError({ code: errorCode(caught) }); setStep('error');
+    }
+  };
   const allPoints = metadata && pointOrder.every((name) => points[name]);
   const calibrationValue: Calibration | null = metadata && allPoints ? {
     video_width: metadata.width,
@@ -343,18 +368,28 @@ export function App() {
   const calibrationIssue = calibrationValue ? validateCalibration(calibrationValue) : null;
   const highlights = analysis?.rallies.filter((rally) => rally.bounce_count > threshold) ?? [];
   const rallyIndex = useRallyIndex(analysis?.rallies);
+  // which half of the table is nearer the camera, for "the player nearest the camera served first"
+  const nearSide = useMemo(() => {
+    const calibration = analysis?.calibration;
+    if (!calibration) return undefined;
+    try {
+      return cameraNearSide(calibration, analysis?.model_provenance?.analysis?.segmentation?.net_axis ?? 'length');
+    } catch {
+      return undefined;
+    }
+  }, [analysis]);
   const scoreGames = useMemo(() => matchScore.text.trim() ? parseMatchScore(matchScore.text) : null, [matchScore.text]);
   // Review: decode every clip in the draft, so the score can point at the ones that are not points.
   const clipFlags = useMemo(() => {
     const clips = customDraft ?? [];
-    return reviewFlags(clips, rallyIndex, decodeClips(clips, rallyIndex, scoreGames, matchScore.firstServer));
-  }, [customDraft, rallyIndex, scoreGames, matchScore.firstServer]);
+    return reviewFlags(clips, rallyIndex, decodeClips(clips, rallyIndex, scoreGames, matchScore.firstServer, nearSide));
+  }, [customDraft, rallyIndex, scoreGames, matchScore.firstServer, nearSide]);
   // Export: decode only what was exported, in output order, and place it on the output timeline.
   const scoreSpans = useMemo(() => {
     if (!exportedClips) return null;
-    const reading = decodeClips(exportedClips, rallyIndex, scoreGames, matchScore.firstServer);
+    const reading = decodeClips(exportedClips, rallyIndex, scoreGames, matchScore.firstServer, nearSide);
     return reading ? scoreTimeline(exportedClips, reading.clips) : null;
-  }, [exportedClips, rallyIndex, scoreGames, matchScore.firstServer]);
+  }, [exportedClips, rallyIndex, scoreGames, matchScore.firstServer, nearSide]);
   const selectedCount = mode === 'all'
     ? analysis?.rallies.length ?? 0
     : mode === 'highlight'
@@ -459,7 +494,9 @@ export function App() {
     updateVideoTaskOwner('single');
     setStep('analyzing'); setProgress({ percent: 0, stage: 'table_sampling' });
     try {
-      setActiveTask(await window.ttcut.startAutoCalibration({ videoPath: video.path, device: 'auto' }));
+      setActiveTask(await window.ttcut.startAutoCalibration({
+        videoPath: video.path, device: 'auto', ...(tableWindowSeconds ? { tableWindowSeconds } : {}),
+      }));
     } catch (caught) {
       autoAnalyzeRef.current = false;
       if (videoTaskOwnerRef.current === 'single') updateVideoTaskOwner(null);
@@ -490,6 +527,27 @@ export function App() {
         calibrationChoice: autoCalibration && !useManualCalibration
           ? { method: 'precalibrated', calibration: calibrationValue!, table_analysis: autoCalibration.tableAnalysis }
           : { method: 'manual', calibration: calibrationValue! },
+        device: 'auto',
+        historyVisibility: 'visible',
+        analysisMode: settings.analysis_mode,
+        blurballConfidenceThreshold,
+        blurballStage1ConfidenceThreshold,
+        blurballStage2ConfidenceThreshold,
+      }));
+    } catch (caught) {
+      if (videoTaskOwnerRef.current === 'single') updateVideoTaskOwner(null);
+      setError({ code: errorCode(caught) }); setStep('error');
+    }
+  };
+
+  const startManualCut = async () => {
+    if (!video || !platformSupported || !bootstrap?.components.media.available) return;
+    updateVideoTaskOwner('single');
+    setStep('analyzing'); setProgress({ percent: 0, stage: 'video_normalization' });
+    try {
+      setActiveTask(await window.ttcut.startAnalysis({
+        videoPath: video.path,
+        calibrationChoice: null,
         device: 'auto',
         historyVisibility: 'visible',
         analysisMode: settings.analysis_mode,
@@ -579,7 +637,7 @@ export function App() {
         ? { code: opened.analysis.processing.warning_code, message: opened.analysis.processing.warning_code }
         : null);
       setAnalysisId(opened.analysisId);
-      setPoints(opened.calibration.points);
+      setPoints(opened.calibration?.points ?? {});
       setMode('all');
       setThreshold(5);
       setCustomDraft(null);
@@ -798,7 +856,6 @@ export function App() {
               language={settings.language}
               onTaskStateChange={handleMultiTaskStateChange}
               onOpenAnalysis={(id) => { discardMulti(); void openHistory(id); }}
-              onCompletableTasksFinished={showSupportPrompt}
             />
           </div>
         )}
@@ -839,26 +896,6 @@ export function App() {
                   options={[{ value: 'zh-CN', label: t.chinese }, { value: 'en', label: t.english }] as const}
                   value={settings.language as Language}
                 />
-              </article>
-              <article className="card detector-settings-card">
-                <section className="detector-setting">
-                  <div>
-                    <h2>{t.blurballAnalysisMode}</h2>
-                    <p>{t.blurballAnalysisModeDetail}</p>
-                  </div>
-                  <GlassRadioGroup
-                    ariaLabel={t.blurballAnalysisMode}
-                    className="compact"
-                    idPrefix="settings-blurball-mode"
-                    name="settings-blurball-mode"
-                    onChange={(analysis_mode) => void saveRolls({ analysis_mode })}
-                    options={[
-                      { value: 'full', label: t.blurballModeDefault },
-                      { value: 'two_stage', label: t.blurballModeHighPrecision },
-                    ] as const}
-                    value={settings.analysis_mode}
-                  />
-                </section>
               </article>
               <article className="card setting-card">
                 <div><h2>{settings.language === 'zh-CN' ? '球台标定' : 'Table calibration'}</h2><p>{settings.language === 'zh-CN' ? '选择单视频流程使用的球台标定方式。多任务会先自动标定，失败项目可手动补充。' : 'Choose the calibration method for single videos. Batch tasks calibrate automatically first, with manual recovery for failed items.'}</p></div>
@@ -1008,6 +1045,37 @@ export function App() {
                   <span className="drop-icon" aria-hidden="true">＋</span>
                   <strong>{t.chooseVideo}</strong>
                 </button>
+                <button type="button" className="text-button join-videos-button" onClick={() => void chooseJoinParts()}>{t.joinVideos}</button>
+              </div>
+            )}
+
+            {step === 'join' && (
+              <div className="workflow-page">
+                <div className="page-heading"><h1>{t.joinVideosTitle}</h1><p>{t.joinVideosDetail}</p></div>
+                <ol className="card join-list">
+                  {joinParts.map((part, index) => (
+                    <li key={part.path}>
+                      <span className="join-index">{index + 1}</span>
+                      <strong>{part.name}</strong>
+                      {index === 0 && <em>{t.joinTablePart}</em>}
+                      <button className="text-button" type="button" aria-label={`${t.moveUp} ${part.name}`} disabled={index === 0} onClick={() => moveJoinPart(index, -1)}>↑</button>
+                      <button className="text-button" type="button" aria-label={`${t.moveDown} ${part.name}`} disabled={index === joinParts.length - 1} onClick={() => moveJoinPart(index, 1)}>↓</button>
+                      <button className="text-button" type="button" aria-label={`${t.removeFromJoin} ${part.name}`} onClick={() => setJoinParts((parts) => parts.filter((_, at) => at !== index))}>✕</button>
+                    </li>
+                  ))}
+                </ol>
+                <div className="footer-actions">
+                  <button className="secondary" type="button" onClick={() => { setJoinParts([]); setStep('select'); }}>{t.back}</button>
+                  <button className="primary" type="button" disabled={joinParts.length < 2 || !bootstrap?.components.media.available} onClick={() => void joinSelected()}>{interpolate(t.joinVideosStart, { count: joinParts.length })}</button>
+                </div>
+              </div>
+            )}
+
+            {step === 'joining' && (
+              <div className="progress-stage">
+                <div className="progress-orb"><span>…</span></div>
+                <h1>{t.joiningVideos}</h1>
+                <p>{t.joiningVideosDetail}</p>
               </div>
             )}
 
@@ -1027,6 +1095,7 @@ export function App() {
                 <MatchScoreFields value={matchScore} onChange={setMatchScore} translations={t} />
                 <div className="footer-actions">
                   {(useManualCalibration || autoCalibration) && <button className="secondary" onClick={() => setPoints(useManualCalibration ? {} : autoCalibration?.calibration.points ?? {})}>{t.resetPoints}</button>}
+                  <button className="secondary" disabled={!platformSupported || !bootstrap?.components.media.available} title={t.manualCutDetail} onClick={() => void startManualCut()}>{t.manualCut}</button>
                   {!useManualCalibration && !autoCalibration
                     ? <button className="primary" disabled={!platformSupported || !bootstrap?.components.analysis.available} onClick={() => void detectTable()}>{t.analyze}</button>
                     : <button className="primary" disabled={!allPoints || Boolean(calibrationIssue) || !platformSupported || !bootstrap?.components.analysis.available} onClick={() => void startAnalysis()}>{t.startAnalysis}</button>}
@@ -1199,17 +1268,6 @@ export function App() {
             <img src={captureGuideImage} alt={t.captureGuideImageAlt} />
           </div>
         </div>
-      )}
-      {supportPromptVisible && (
-        <SupportPrompt
-          copy={t}
-          onSponsor={() => void window.ttcut.openExternalUrl(DONATION_URL)}
-          onReject={() => setSupportPromptVisible(false)}
-          onSnooze={() => {
-            suppressSupportPromptForThirtyDays();
-            setSupportPromptVisible(false);
-          }}
-        />
       )}
       {toast && <div className="toast" role="status">{toast}</div>}
       {languageTransition && <div className="language-loader"><span /></div>}

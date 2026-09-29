@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   clampTimelineScrollLeft,
+  clipEdgeHitArea,
   clipEdgeHitWidth,
   chooseTimelineInterval,
   formatResizeDelta,
@@ -74,6 +75,14 @@ describe('custom timeline clip boundaries', () => {
     expect(clipEdgeHitWidth(1)).toBe(8.5);
     expect(clipEdgeHitWidth(8)).toBe(12);
     expect(clipEdgeHitWidth(100)).toBe(12);
+  });
+
+  it('splits the gap between two close clips so neither edge covers the other', () => {
+    // 4 px apart: each edge reaches 2 px into the gap and makes up the rest inside its clip
+    expect(clipEdgeHitArea(100, 4)).toEqual({ outset: 2, width: 12 });
+    expect(clipEdgeHitArea(100, 0)).toEqual({ outset: 0, width: 12 });
+    expect(clipEdgeHitArea(100, 40)).toEqual({ outset: 8, width: 12 });
+    expect(clipEdgeHitArea(6, 0)).toEqual({ outset: 0, width: 3 });
   });
 
   it('only shows boundary markers when the clip has enough visual room', () => {

@@ -13,6 +13,10 @@ import { CustomTimeline, type TimelineToolMode } from './CustomTimeline';
 import { DEFAULT_REMOVAL_REASON, type RemovalReason } from '../domain/review-labels';
 import { interpolate, type Messages } from './i18n';
 
+// Keys 1, 2 and 5 pick the speed.
+const PLAYBACK_RATES = [1, 2, 5] as const;
+type PlaybackRate = typeof PLAYBACK_RATES[number];
+
 export function formatCustomClipTime(seconds: number): string {
   const safeSeconds = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
   const totalTenths = Math.round(safeSeconds * 10);
@@ -150,6 +154,7 @@ export function CustomCutPage({
   // M marks where a rally starts at the playhead; pressing it again ends the rally there
   const [pendingMark, setPendingMark] = useState<number | null>(null);
   const flaggedCount = clips.filter((clip) => flags?.has(clip.clipId)).length;
+  const notPointSelected = clips.filter((clip) => clip.selected && flags?.get(clip.clipId) === 'not-point');
   const shownClips = flaggedFirst && flags
     ? [...clips].sort((a, b) => rank(flags.get(a.clipId)) - rank(flags.get(b.clipId)) || a.start - b.start)
     : clips;
@@ -182,6 +187,29 @@ export function CustomCutPage({
     if (!player) return;
     if (player.paused) void player.play().catch(() => undefined);
     else player.pause();
+  }, []);
+
+  const [playbackRate, setPlaybackRate] = useState<PlaybackRate>(1);
+  useEffect(() => {
+    const player = videoRef.current;
+    if (!player) return;
+    // defaultPlaybackRate too, so the speed survives the element reloading its source
+    player.defaultPlaybackRate = playbackRate;
+    player.playbackRate = playbackRate;
+  }, [playbackRate]);
+
+  useEffect(() => {
+    const handleSpeedKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      const rate = PLAYBACK_RATES.find((value) => event.key === String(value));
+      if (rate === undefined) return;
+      event.preventDefault();
+      setPlaybackRate(rate);
+    };
+    window.addEventListener('keydown', handleSpeedKey);
+    return () => window.removeEventListener('keydown', handleSpeedKey);
   }, []);
 
   const handleVideoKeyDown = useCallback((event: React.KeyboardEvent<HTMLVideoElement>) => {
@@ -281,6 +309,12 @@ export function CustomCutPage({
             <div className="review-flag-tools">
               <span>{interpolate(translations.flaggedCount, { count: flaggedCount })}</span>
               <button className="text-button" type="button" aria-pressed={flaggedFirst} onClick={() => setFlaggedFirst((value) => !value)}>{translations.flaggedFirst}</button>
+              {notPointSelected.length > 0 && (
+                <button className="text-button" type="button" onClick={() => {
+                  const drop = new Set(notPointSelected.map((clip) => clip.clipId));
+                  onClipsChange(clips.map((clip) => drop.has(clip.clipId) ? { ...clip, selected: false } : clip));
+                }}>{interpolate(translations.uncheckNotPoints, { count: notPointSelected.length })}</button>
+              )}
             </div>
           )}
           <div className="table-tools">
@@ -336,6 +370,11 @@ export function CustomCutPage({
 
           <div className="custom-timeline-actions">
             <p className="timeline-shortcuts">{pendingMark === null ? translations.markHint : translations.markPending}</p>
+            <div className="playback-rate-buttons" role="group" aria-label={translations.playbackSpeed}>
+              {PLAYBACK_RATES.map((rate) => (
+                <button key={rate} className={`playback-rate${playbackRate === rate ? ' is-active' : ''}`} type="button" aria-pressed={playbackRate === rate} title={interpolate(translations.playbackSpeedKey, { key: rate })} onClick={() => setPlaybackRate(rate)}>{rate}×</button>
+              ))}
+            </div>
             <div className="timeline-tool-buttons" role="group" aria-label={translations.timelineTools}>
               <button className={`timeline-tool${toolMode === 'add' ? ' is-active' : ''}`} type="button" aria-label={translations.addManualRally} title={translations.addManualRally} aria-pressed={toolMode === 'add'} onClick={() => toggleTool('add')}><PlusIcon /></button>
               <button className={`timeline-tool${toolMode === 'delete' ? ' is-active' : ''}`} type="button" aria-label={translations.deleteRally} title={translations.deleteRally} aria-pressed={toolMode === 'delete'} onClick={() => toggleTool('delete')}><TrashIcon /></button>

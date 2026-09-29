@@ -55,6 +55,11 @@ def analyze(request: dict) -> dict:
         calibration = TableCalibration.from_points(
             calibration_value["video_width"], calibration_value["video_height"], calibration_value["points"],
         )
+        # The app finds the table in a separate step and hands its analysis over here. Without
+        # it the net axis falls back to the outline's aspect, which picks the wrong axis when
+        # the camera looks along the table from a corner.
+        if choice["method"] == "precalibrated":
+            table_analysis = choice.get("table_analysis")
     # Which table axis the net bisects. None means the geometry cannot be trusted, and
     # group_rallies falls back to the original bounce-gap grouping rather than segmenting on
     # a coordinate that may be inverted.
