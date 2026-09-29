@@ -75,8 +75,9 @@ DEFAULT_RALLY_PARAMS = RallyParams(
     min_gap_seconds=0.10,
     # BetterPlay's padding convention, not a property of the sport. Retarget these two numbers
     # to change whose editorial taste the output matches.
-    lead_in_seconds=1.80,
-    lead_out_seconds=1.55,
+    # BetterPlay's clip settings: 2 s before the serve, 1.5 s after the rally ends.
+    lead_in_seconds=2.0,
+    lead_out_seconds=1.5,
 )
 
 # The same segmenter with five player-pose features (ttcut_worker.pose), used whenever pose
@@ -105,8 +106,9 @@ POSE_RALLY_PARAMS = RallyParams(
     exit_penalty=32.0,
     min_play_seconds=1.00,
     min_gap_seconds=0.10,
-    lead_in_seconds=1.80,
-    lead_out_seconds=1.35,
+    # BetterPlay's clip settings: 2 s before the serve, 1.5 s after the rally ends.
+    lead_in_seconds=2.0,
+    lead_out_seconds=1.5,
     feature_names=POSE_AUGMENTED_FEATURE_NAMES,
 )
 
