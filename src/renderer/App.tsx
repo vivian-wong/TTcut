@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BLURBALL_CONFIDENCE_THRESHOLD_DEFAULT,
   BLURBALL_STAGE1_CONFIDENCE_THRESHOLD_DEFAULT,
@@ -27,6 +27,9 @@ import { MultiTaskPage } from './MultiTaskPage';
 import { CalibrationSurface } from './CalibrationSurface';
 import { SupportPrompt } from './SupportPrompt';
 import { CustomCutPage } from './CustomCutPage';
+import { decodeClips, EMPTY_MATCH_SCORE, MatchScoreFields, reviewFlags, ScorePreview, useRallyIndex, type MatchScoreInput } from './MatchScore';
+import { parseMatchScore } from '../domain/match-score';
+import { scoreTimeline } from '../domain/score-timeline';
 import { GlassRadioGroup } from './GlassRadioGroup';
 import packageJson from '../../package.json';
 import captureGuideImage from './assets/pingpong-table-with-pose-mannequins.png';
@@ -80,7 +83,7 @@ function updateErrorMessage(code: string | null, language: Language): string {
 export function App() {
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
   const [settings, setSettings] = useState<AppSettings>({
-    language: 'zh-CN', calibration_method: 'automatic',
+    language: 'en', calibration_method: 'automatic',
     pre_roll_seconds: 0, post_roll_seconds: 0,
     analysis_mode: 'full', settings_version: SETTINGS_VERSION,
   });
@@ -104,6 +107,10 @@ export function App() {
   const blurballStage1ConfidenceThreshold = BLURBALL_STAGE1_CONFIDENCE_THRESHOLD_DEFAULT;
   const blurballStage2ConfidenceThreshold = BLURBALL_CONFIDENCE_THRESHOLD_DEFAULT;
   const [customDraft, setCustomDraft] = useState<CustomRallyClip[] | null>(null);
+  const [matchScore, setMatchScore] = useState<MatchScoreInput>(EMPTY_MATCH_SCORE);
+  // the clips of the last combined export, in output order, for placing the score tally
+  const [exportedClips, setExportedClips] = useState<CustomRallyClip[] | null>(null);
+  const [scoreBurnedPath, setScoreBurnedPath] = useState<string | null>(null);
   const [customOutputs, setCustomOutputs] = useState<NonNullable<ExportRequest['outputs']>>({
     combined_video: true,
     rally_videos: false,
@@ -198,7 +205,8 @@ export function App() {
             : `CFR preprocessing failed; analysis continued with the original VFR video (${event.data.processing.warning_code ?? 'CFR_FALLBACK'}).`);
         }
         setPoints(event.calibration.points);
-        setStep(event.data.rallies.length ? 'mode' : 'empty');
+        if (event.data.rallies.length) enterReview(event.data);
+        else setStep('empty');
       } else if (event.type === 'calibration-result') {
         setActiveTask(null);
         if (videoTaskOwnerRef.current === 'single') updateVideoTaskOwner(null);
@@ -286,6 +294,7 @@ export function App() {
     setAnalysisWarning(null);
     setMode('all'); setThreshold(5); setCustomDraft(null); setCustomOutputs({ combined_video: true, rally_videos: false, premiere_xml: false }); setProgress({ percent: 0, stage: 'probe' });
     setActiveTask(null); setExportResult(null); setError(null);
+    setMatchScore(EMPTY_MATCH_SCORE); setExportedClips(null); setScoreBurnedPath(null);
     if (videoTaskOwnerRef.current === 'single') updateVideoTaskOwner(null);
   }, [updateVideoTaskOwner]);
 
@@ -319,11 +328,40 @@ export function App() {
   } : null;
   const calibrationIssue = calibrationValue ? validateCalibration(calibrationValue) : null;
   const highlights = analysis?.rallies.filter((rally) => rally.bounce_count > threshold) ?? [];
+  const rallyIndex = useRallyIndex(analysis?.rallies);
+  const scoreGames = useMemo(() => matchScore.text.trim() ? parseMatchScore(matchScore.text) : null, [matchScore.text]);
+  // Review: decode every clip in the draft, so the score can point at the ones that are not points.
+  const clipFlags = useMemo(() => {
+    const clips = customDraft ?? [];
+    return reviewFlags(clips, rallyIndex, decodeClips(clips, rallyIndex, scoreGames));
+  }, [customDraft, rallyIndex, scoreGames]);
+  // Export: decode only what was exported, in output order, and place it on the output timeline.
+  const scoreSpans = useMemo(() => {
+    if (!exportedClips) return null;
+    const reading = decodeClips(exportedClips, rallyIndex, scoreGames);
+    return reading ? scoreTimeline(exportedClips, reading.clips) : null;
+  }, [exportedClips, rallyIndex, scoreGames]);
   const selectedCount = mode === 'all'
     ? analysis?.rallies.length ?? 0
     : mode === 'highlight'
       ? highlights.length
       : customDraft?.filter((clip) => clip.selected).length ?? 0;
+
+  // After analysis every clip goes straight to review; nothing is dropped automatically.
+  function enterReview(result: AnalysisResultV1) {
+    setMode('custom');
+    setCustomDraft(createCustomClipDraft(
+      result.rallies,
+      settingsRef.current.pre_roll_seconds,
+      settingsRef.current.post_roll_seconds,
+      result.video.duration_seconds,
+      result.video.fps,
+    ));
+    setCustomOutputs({ combined_video: true, rally_videos: false, premiere_xml: false });
+    setExportedClips(null);
+    setScoreBurnedPath(null);
+    setStep('custom');
+  }
 
   const openCustomEditor = () => {
     if (!analysis) return;
@@ -457,7 +495,7 @@ export function App() {
       setCustomOutputs({ combined_video: true, rally_videos: false, premiere_xml: false });
       setExportResult(null);
       setError(null);
-      setStep('mode');
+      enterReview(opened.analysis);
       setView('auto');
     } catch (caught) {
       const code = errorCode(caught);
@@ -874,8 +912,18 @@ export function App() {
                   <CalibrationSurface video={video} metadata={metadata} points={points} onPointsChange={setPoints} />
                   <div className="point-legend">{[t.point1, t.point2, t.point3, t.point4].map((label, index) => <span className={points[pointOrder[index]!] ? 'done' : ''} key={label}><b>{index + 1}</b>{label.replace(/^\d\s/, '')}</span>)}</div>
                   {calibrationIssue && <p className="calibration-error" role="alert">{t.invalidCalibration}</p>}
+                </> : autoCalibration ? <>
+                  <div className="card automatic-calibration"><span>⌖</span><div><h2>{t.autoCalibrationReviewTitle}</h2><p>{t.autoCalibrationReviewDetail}</p></div></div>
+                  <CalibrationSurface video={video} metadata={metadata} points={points} onPointsChange={setPoints} />
+                  {calibrationIssue && <p className="calibration-error" role="alert">{t.invalidCalibration}</p>}
                 </> : <div className="card automatic-calibration"><span>⌖</span><div><h2>{settings.language === 'zh-CN' ? '自动球台标定' : 'Automatic table calibration'}</h2><p>{settings.language === 'zh-CN' ? '将识别首帧、25%、50%、75% 和尾帧，并融合为固定球台标定。' : 'The first, 25%, 50%, 75%, and final frames are combined into one fixed table calibration.'}</p></div></div>}
-                <div className="footer-actions">{useManualCalibration && <button className="secondary" onClick={() => setPoints({})}>{t.resetPoints}</button>}<button className="primary" disabled={(useManualCalibration && (!allPoints || Boolean(calibrationIssue))) || !platformSupported || !bootstrap?.components.analysis.available} onClick={() => void startAnalysis()}>{t.startAnalysis}</button></div>
+                <MatchScoreFields value={matchScore} onChange={setMatchScore} translations={t} />
+                <div className="footer-actions">
+                  {(useManualCalibration || autoCalibration) && <button className="secondary" onClick={() => setPoints(useManualCalibration ? {} : autoCalibration?.calibration.points ?? {})}>{t.resetPoints}</button>}
+                  {!useManualCalibration && !autoCalibration
+                    ? <button className="primary" disabled={!platformSupported || !bootstrap?.components.analysis.available} onClick={() => void detectTable()}>{t.detectTable}</button>
+                    : <button className="primary" disabled={!allPoints || Boolean(calibrationIssue) || !platformSupported || !bootstrap?.components.analysis.available} onClick={() => void startAnalysis()}>{t.startAnalysis}</button>}
+                </div>
               </div>
             )}
 
@@ -938,7 +986,13 @@ export function App() {
                     current,
                   ) ?? null);
                 }}
-                onExport={(outputs) => void startCutting({ mode: 'custom', segments: customExportSegments(customDraft) }, outputs)}
+                flags={clipFlags}
+                scorePanel={<MatchScoreFields value={matchScore} onChange={setMatchScore} translations={t} />}
+                onExport={(outputs) => {
+                  setExportedClips(customDraft.filter((clip) => clip.selected));
+                  setScoreBurnedPath(null);
+                  void startCutting({ mode: 'custom', segments: customExportSegments(customDraft) }, outputs);
+                }}
               />
             )}
 
@@ -967,7 +1021,24 @@ export function App() {
                     allowed: exportResult.timing.allowedDriftSeconds.toFixed(2),
                   })}</span></div>
                 )}
-                <video className="output-preview" src={exportResult.mediaUrl} controls preload="metadata" />
+                {scoreGames && !scoreSpans && exportedClips && <div className="notice" role="status"><span>{t.scoreUnavailable}</span></div>}
+                <ScorePreview
+                  key={exportResult.mediaUrl}
+                  mediaUrl={exportResult.mediaUrl}
+                  spans={scoreBurnedPath === exportResult.outputPath ? null : scoreSpans}
+                  names={matchScore.names}
+                  translations={t}
+                  onSave={async (frames, blank) => {
+                    try {
+                      const burned = await window.ttcut.burnScoreOverlay({ sourcePath: exportResult.outputPath, blank, frames });
+                      setScoreBurnedPath(burned.outputPath);
+                      setExportResult({ ...exportResult, outputPath: burned.outputPath, outputName: burned.outputName, mediaUrl: burned.mediaUrl });
+                      setToast(t.scoreSaved);
+                    } catch {
+                      setToast(t.scoreOverlayFailed);
+                    }
+                  }}
+                />
                 <div className="card output-details"><div><span>{t.outputName}</span><strong>{exportResult.outputName}</strong></div><div><span>{t.outputPath}</span><strong>{exportResult.outputPath}</strong></div></div>
                 <div className="footer-actions"><button className="secondary" onClick={() => void window.ttcut.revealOutput(exportResult.outputPath)}>{t.openFolder}</button><button className="primary" onClick={reset}>{t.cutAnother}</button></div>
                 {exportResult.warning && (

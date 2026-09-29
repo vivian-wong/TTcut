@@ -656,3 +656,25 @@ td input { accent-color: var(--blue); }
   :root { --line: rgba(0,0,0,.28); --line-strong: rgba(0,0,0,.48); }
   .sidebar, .titlebar, .modal { background: white; backdrop-filter: none; }
 }
+
+/* Match score entry, review flags and the scored preview */
+.match-score-fields { display: grid; gap: 12px; padding: 16px 18px; margin: 14px 0; }
+.match-score-fields h2 { margin: 0 0 4px; font-size: 15px; }
+.match-score-fields p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.match-score-inputs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr); gap: 8px; }
+.match-score-inputs input { min-width: 0; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 13px; }
+.match-score-inputs input:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
+.match-score-status { font-size: 12px; }
+.custom-rally-list .match-score-fields { margin: 0 0 10px; padding: 12px; }
+.custom-rally-list .match-score-inputs { grid-template-columns: 1fr 1fr; }
+.custom-rally-list .match-score-inputs .match-score-games { grid-column: 1 / -1; }
+.review-flag-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+.review-flag-tools .text-button[aria-pressed="true"] { color: var(--blue); }
+.clip-flag { margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-style: normal; font-weight: 600; }
+.clip-flag-not-point { background: rgba(214, 69, 65, 0.12); color: #b3322e; }
+.clip-flag-check { background: rgba(214, 150, 20, 0.14); color: #93600a; }
+.score-preview { display: grid; gap: 10px; }
+.score-preview-stage { position: relative; }
+.score-preview-stage .output-preview { display: block; width: 100%; }
+.score-preview-overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.score-preview-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

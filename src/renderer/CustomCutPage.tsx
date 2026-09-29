@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { SelectedVideo } from '../shared/api';
 import type { AnalysisResultV1, ExportRequest } from '../shared/contracts';
 import {
@@ -9,7 +9,7 @@ import {
   type CustomRallyClip,
 } from '../domain/custom-clips';
 import { CustomTimeline, type TimelineToolMode } from './CustomTimeline';
-import type { Messages } from './i18n';
+import { interpolate, type Messages } from './i18n';
 
 export function formatCustomClipTime(seconds: number): string {
   const safeSeconds = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
@@ -114,6 +114,8 @@ export function CustomCutPage({
   outputs,
   onOutputsChange,
   onExport,
+  flags,
+  scorePanel,
 }: {
   video: SelectedVideo;
   analysis: AnalysisResultV1;
@@ -125,6 +127,9 @@ export function CustomCutPage({
   outputs: NonNullable<ExportRequest['outputs']>;
   onOutputsChange: (outputs: NonNullable<ExportRequest['outputs']>) => void;
   onExport: (outputs: NonNullable<ExportRequest['outputs']>) => void;
+  /** Clips to look at first: not a point by the score, or low confidence. */
+  flags?: ReadonlyMap<string, 'not-point' | 'check'>;
+  scorePanel?: ReactNode;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const rallyScrollRef = useRef<HTMLDivElement>(null);
@@ -134,6 +139,11 @@ export function CustomCutPage({
   const [toolMode, setToolMode] = useState<TimelineToolMode>(null);
   const [exportOptionsOpen, setExportOptionsOpen] = useState(false);
   const selectedCount = clips.filter((clip) => clip.selected).length;
+  const [flaggedFirst, setFlaggedFirst] = useState(false);
+  const flaggedCount = clips.filter((clip) => flags?.has(clip.clipId)).length;
+  const shownClips = flaggedFirst && flags
+    ? [...clips].sort((a, b) => rank(flags.get(a.clipId)) - rank(flags.get(b.clipId)) || a.start - b.start)
+    : clips;
 
   const cancelExportClose = useCallback(() => {
     if (exportCloseTimerRef.current === null) return;
@@ -223,13 +233,20 @@ export function CustomCutPage({
     <div className="custom-cut-page">
       <div className="custom-workspace" onContextMenu={(event) => { event.preventDefault(); setToolMode(null); }}>
         <section className="custom-rally-list" aria-label={translations.rally}>
+          {scorePanel}
+          {flaggedCount > 0 && (
+            <div className="review-flag-tools">
+              <span>{interpolate(translations.flaggedCount, { count: flaggedCount })}</span>
+              <button className="text-button" type="button" aria-pressed={flaggedFirst} onClick={() => setFlaggedFirst((value) => !value)}>{translations.flaggedFirst}</button>
+            </div>
+          )}
           <div className="table-tools">
             <div className="custom-list-selection"><strong>{selectedCount} / {clips.length}</strong><span>{translations.rally}</span></div>
             <div className="custom-list-actions"><button className="text-button" type="button" onClick={() => onToggleAll(true)}>{translations.selectAll}</button><button className="text-button" type="button" onClick={() => onToggleAll(false)}>{translations.clearAll}</button></div>
           </div>
           <div className="custom-rally-scroll-shell">
             <div ref={rallyScrollRef} id="custom-rally-scroll" className="table-scroll">
-              <table ref={rallyTableRef} className="custom-rally-table"><tbody>{clips.map((clip) => (
+              <table ref={rallyTableRef} className="custom-rally-table"><tbody>{shownClips.map((clip) => (
                 <tr key={clip.clipId} tabIndex={0} onClick={() => playClip(clip)} onKeyDown={(event) => {
                   if (event.key !== 'Enter' && event.key !== ' ') return;
                   event.preventDefault();
@@ -242,7 +259,7 @@ export function CustomCutPage({
                     </label>
                   </td>
                   <td colSpan={3}>
-                    <div className="custom-rally-meta"><strong>{translations.rally} {clip.rallyIndex}</strong><span title={clip.bounceCount === null ? translations.manualBounceUnavailable : undefined}>{translations.strokes} {clip.bounceCount ?? '—'}</span></div>
+                    <div className="custom-rally-meta"><strong>{translations.rally} {clip.rallyIndex}</strong>{flags?.get(clip.clipId) && <em className={`clip-flag clip-flag-${flags.get(clip.clipId)}`}>{flags.get(clip.clipId) === 'not-point' ? translations.flagNotPoint : translations.flagCheck}</em>}<span title={clip.bounceCount === null ? translations.manualBounceUnavailable : undefined}>{translations.strokes} {clip.bounceCount ?? '—'}</span></div>
                     <div className="custom-rally-times"><span>{formatCustomClipTime(clip.start)}</span><div className="custom-rally-duration"><strong>{formatCustomClipDuration(clip.start, clip.end)}</strong><i /></div><span>{formatCustomClipTime(clip.end)}</span></div>
                   </td>
                 </tr>
@@ -289,4 +306,8 @@ export function CustomCutPage({
       </div>
     </div>
   );
+}
+
+function rank(flag: 'not-point' | 'check' | undefined): number {
+  return flag === 'not-point' ? 0 : flag === 'check' ? 1 : 2;
 }

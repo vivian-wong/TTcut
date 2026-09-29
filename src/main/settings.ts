@@ -10,7 +10,7 @@ import {
 } from '../shared/contracts';
 
 const defaults: AppSettings = {
-  language: 'zh-CN',
+  language: 'en',
   calibration_method: 'automatic',
   pre_roll_seconds: 0,
   post_roll_seconds: 0,

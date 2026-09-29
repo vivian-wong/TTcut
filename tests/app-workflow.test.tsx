@@ -1,9 +1,10 @@
+import { SETTINGS_VERSION } from '../src/shared/contracts';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/renderer/App';
 import { SUPPORT_PROMPT_SNOOZE_MS, SUPPORT_PROMPT_SNOOZE_STORAGE_KEY } from '../src/domain/support-prompt';
 import type { AppEvent, BootstrapData, SelectedVideo, TTcutApi } from '../src/shared/api';
-import type { VideoMetadata } from '../src/shared/contracts';
+import type { TableAnalysis, VideoMetadata } from '../src/shared/contracts';
 
 const bootstrap: BootstrapData = {
   version: '1.2.9',
@@ -12,6 +13,7 @@ const bootstrap: BootstrapData = {
     calibration_method: 'automatic',
     pre_roll_seconds: 2.5,
     post_roll_seconds: 1,
+    settings_version: SETTINGS_VERSION,
     analysis_mode: 'full',
   },
   components: {
@@ -78,9 +80,20 @@ const calibration = {
   },
 };
 
+const tableAnalysis = {} as TableAnalysis;
+
 describe('App workflow notices and multi-task entry', () => {
   let taskListener: ((event: AppEvent) => void) | null;
   let selectVideos: ReturnType<typeof vi.fn>;
+
+  // Automatic calibration now hands its corners back for confirmation before a
+  // full analysis runs on them, so the flow is detect -> confirm -> analyse.
+  const confirmDetectedTable = () => act(() => taskListener?.({
+    type: 'calibration-result',
+    taskId: 'calibration-task-1',
+    calibration,
+    tableAnalysis,
+  }));
 
   beforeEach(() => {
     bootstrap.settings.language = 'zh-CN';
@@ -193,14 +206,16 @@ describe('App workflow notices and multi-task entry', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '自动剪辑' }));
     fireEvent.click(await screen.findByRole('button', { name: '选择或将文件拖到这里' }));
+    fireEvent.click(await screen.findByRole('button', { name: '识别球桌' }));
+    confirmDetectedTable();
     fireEvent.click(await screen.findByRole('button', { name: '开始分析' }));
 
     await waitFor(() => expect(window.ttcut.startAnalysis).toHaveBeenCalledWith(expect.objectContaining({
       videoPath: selected.path,
       analysisMode: 'full',
-      blurballConfidenceThreshold: 0.7,
+      blurballConfidenceThreshold: 0.5,
       blurballStage1ConfidenceThreshold: 0.3,
-      blurballStage2ConfidenceThreshold: 0.7,
+      blurballStage2ConfidenceThreshold: 0.5,
     })));
   });
 
@@ -306,6 +321,8 @@ describe('App workflow notices and multi-task entry', () => {
     }]);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Choose or drop a file here' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Detect table' }));
+    confirmDetectedTable();
     fireEvent.click(await screen.findByRole('button', { name: 'Start analysis' }));
     expect(await screen.findByRole('heading', { name: 'Analyzing video' })).toBeVisible();
 
@@ -330,6 +347,8 @@ describe('App workflow notices and multi-task entry', () => {
     selectVideos.mockResolvedValue([selected]);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Choose or drop a file here' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Detect table' }));
+    confirmDetectedTable();
     fireEvent.click(await screen.findByRole('button', { name: 'Start analysis' }));
     await screen.findByRole('heading', { name: 'Analyzing video' });
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
@@ -360,6 +379,8 @@ describe('App workflow notices and multi-task entry', () => {
     selectVideos.mockResolvedValue([selected]);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Choose or drop a file here' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Detect table' }));
+    confirmDetectedTable();
     fireEvent.click(await screen.findByRole('button', { name: 'Start analysis' }));
     act(() => taskListener?.({
       type: 'analysis-result',
@@ -416,6 +437,8 @@ describe('App workflow notices and multi-task entry', () => {
     } as unknown as CanvasRenderingContext2D);
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Choose or drop a file here' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Detect table' }));
+    confirmDetectedTable();
     fireEvent.click(await screen.findByRole('button', { name: 'Start analysis' }));
     act(() => taskListener?.({
       type: 'analysis-result',
@@ -433,10 +456,8 @@ describe('App workflow notices and multi-task entry', () => {
       },
     }));
 
-    expect(document.querySelector('.mode-card-navigate .mode-card-chevron')).not.toBeNull();
-    expect(document.querySelector('.mode-card-navigate .radio-dot')).toBeNull();
-    fireEvent.click(await screen.findByRole('button', { name: /Custom/ }));
-    expect(screen.getByRole('region', { name: 'Custom cut timeline' })).toBeVisible();
+    // analysis lands straight on the review step
+    expect(await screen.findByRole('region', { name: 'Custom cut timeline' })).toBeVisible();
     expect(document.querySelector('.custom-workspace-shell')).not.toBeNull();
     expect(document.querySelector('.custom-workspace')).not.toBeNull();
     const monitor = document.querySelector('.custom-monitor video') as HTMLVideoElement;
@@ -573,6 +594,7 @@ describe('App workflow notices and multi-task entry', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByRole('heading', { name: 'Choose a cutting mode' })).toBeVisible();
+    expect(document.querySelector('.mode-card-navigate .mode-card-chevron')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Custom/ }));
     expect(Number(screen.getByRole('slider', { name: 'Resize clip end 1' }).getAttribute('aria-valuenow'))).toBe(defaultEnd);
     expect(screen.getAllByRole('checkbox', { name: /Rally/ }).every((input) => (input as HTMLInputElement).checked)).toBe(true);
