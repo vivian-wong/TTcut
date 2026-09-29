@@ -25,6 +25,7 @@ export const reviewLabelsSchema = z.object({
   match_score: z.object({
     names: z.tuple([z.string().max(64), z.string().max(64)]),
     text: z.string().max(200),
+    first_server: z.enum(['a', 'b']).optional(),
   }).strict().nullable(),
   clips: z.array(z.object({
     clip_id: z.string().min(1).max(80),

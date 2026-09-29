@@ -203,11 +203,20 @@ function decodeHypothesis(clips: readonly ClipEvidence[], games: readonly GameSc
   return { cost, steps, layout };
 }
 
-/** The cheapest consistent reading, or null if the clips cannot account for the score. */
-export function decodeMatch(clips: readonly ClipEvidence[], games: readonly GameScore[]): MatchReading | null {
+/**
+ * The cheapest consistent reading, or null if the clips cannot account for the score.
+ * `firstServerIsA`, when the operator knows it, rules out half the readings: which end each
+ * player starts at is then the only thing left to infer from the bounces.
+ */
+export function decodeMatch(
+  clips: readonly ClipEvidence[],
+  games: readonly GameScore[],
+  firstServerIsA?: boolean,
+): MatchReading | null {
   let best: NonNullable<ReturnType<typeof decodeHypothesis>> | null = null;
+  const servers = firstServerIsA === undefined ? ([0, 1] as const) : ([firstServerIsA ? 1 : 0] as const);
   for (const aSideFirstGame of [0, 1] as const) {
-    for (const aServesFirst of [0, 1] as const) {
+    for (const aServesFirst of servers) {
       const outcome = decodeHypothesis(clips, games, { aSideFirstGame, aServesFirst });
       if (outcome && (!best || outcome.cost < best.cost)) best = outcome;
     }

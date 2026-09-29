@@ -66,6 +66,15 @@ describe('decodeMatch', () => {
     }
   });
 
+  it('takes the operator at their word on who served first', () => {
+    const aFirst = decodeMatch(elevenLove, [[11, 0]], true);
+    const bFirst = decodeMatch(elevenLove, [[11, 0]], false);
+    expect((aFirst?.clips[0] as ScoredClip).serverIsA).toBe(true);
+    expect((bFirst?.clips[0] as ScoredClip).serverIsA).toBe(false);
+    // the evidence says A served first, so insisting on B costs more
+    expect(bFirst!.cost).toBeGreaterThan(aFirst!.cost);
+  });
+
   it('returns null when the clips cannot hold the score', () => {
     expect(decodeMatch(elevenLove.slice(0, 3), [[11, 0]])).toBeNull();
   });

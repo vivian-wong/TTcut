@@ -6,7 +6,12 @@ import type { Rally } from '../shared/contracts';
 import { interpolate, type Messages } from './i18n';
 import { drawScoreboard, renderScoreFrames } from './scoreboard';
 
-export type MatchScoreInput = { names: [string, string]; text: string };
+export type MatchScoreInput = {
+  names: [string, string];
+  text: string;
+  /** who served the first point, if the operator knows */
+  firstServer?: 'a' | 'b';
+};
 export type ClipFlag = 'not-point' | 'check';
 
 export const EMPTY_MATCH_SCORE: MatchScoreInput = { names: ['', ''], text: '' };
@@ -25,6 +30,18 @@ export function MatchScoreFields({ value, onChange, translations: t }: {
         <input aria-label={t.playerA} placeholder={t.playerA} value={value.names[0]} maxLength={24} onChange={(event) => onChange({ ...value, names: [event.currentTarget.value, value.names[1]] })} />
         <input aria-label={t.playerB} placeholder={t.playerB} value={value.names[1]} maxLength={24} onChange={(event) => onChange({ ...value, names: [value.names[0], event.currentTarget.value] })} />
         <input className="match-score-games" aria-label={t.matchScoreTitle} placeholder={t.matchScorePlaceholder} value={value.text} onChange={(event) => onChange({ ...value, text: event.currentTarget.value })} />
+        <label className="match-score-server">
+          <span>{t.firstServer}</span>
+          <select aria-label={t.firstServer} value={value.firstServer ?? ''} onChange={(event) => {
+            const choice = event.currentTarget.value;
+            const { firstServer: _previous, ...rest } = value;
+            onChange(choice === 'a' || choice === 'b' ? { ...rest, firstServer: choice } : rest);
+          }}>
+            <option value="">{t.firstServerUnknown}</option>
+            <option value="a">{value.names[0] || t.playerA}</option>
+            <option value="b">{value.names[1] || t.playerB}</option>
+          </select>
+        </label>
       </div>
       {value.text.trim() && (games
         ? <p className="match-score-status">{interpolate(t.matchScoreSummary, { games: games.length, points, scores: formatMatchScore(games) })}</p>
@@ -47,9 +64,11 @@ export function decodeClips(
   clips: readonly CustomRallyClip[],
   rallies: ReadonlyMap<string, Rally>,
   games: readonly GameScore[] | null,
+  firstServer?: 'a' | 'b',
 ): MatchReading | null {
   if (!games || !clips.length) return null;
-  return decodeMatch(clips.map((clip) => clipEvidence(clip, rallies)), games);
+  return decodeMatch(clips.map((clip) => clipEvidence(clip, rallies)), games,
+    firstServer === undefined ? undefined : firstServer === 'a');
 }
 
 /** Review flags: what the score says is not a point, else what the analysis is unsure of. */

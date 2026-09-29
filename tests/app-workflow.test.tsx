@@ -117,6 +117,8 @@ describe('App workflow notices and multi-task entry', () => {
       revealLogs: vi.fn().mockResolvedValue(undefined),
       revealOutput: vi.fn().mockResolvedValue(undefined),
       saveReviewLabels: vi.fn().mockResolvedValue(undefined),
+      saveReviewDraft: vi.fn().mockResolvedValue(undefined),
+      loadReviewDraft: vi.fn().mockResolvedValue(null),
       openReviewLabels: vi.fn().mockResolvedValue(undefined),
       burnScoreOverlay: vi.fn(),
       selectVideos,
@@ -424,6 +426,80 @@ describe('App workflow notices and multi-task entry', () => {
     }));
     fireEvent.click(screen.getByRole('button', { name: 'Auto Cut' }));
     expect(await screen.findByRole('heading', { name: 'Choose match videos' })).toBeVisible();
+  });
+
+  it('reopens a video from History with the saved review edits', async () => {
+    bootstrap.settings.language = 'en';
+    const id = '11111111-1111-4111-8111-111111111111';
+    const video = { path: '/v/first.mp4', name: 'first.mp4', size: 100, mediaUrl: 'ttcut-media://first' };
+    const rallies = [
+      { id: 'rally_001', index: 1, bounce_count: 5, start_time_seconds: 1, end_time_seconds: 2 },
+      { id: 'rally_002', index: 2, bounce_count: 6, start_time_seconds: 6, end_time_seconds: 7 },
+    ];
+    vi.mocked(window.ttcut.listHistory).mockResolvedValue([{
+      schema_version: 1, id, analyzed_at: '2026-09-29T00:00:00Z', video_name: 'first.mp4', rally_count: 2,
+      duration_seconds: 10, cover_url: null, source_status: 'available', completion_kind: 'analysis', output_path: null,
+    }]);
+    window.ttcut.openHistory = vi.fn().mockResolvedValue({
+      analysisId: id, video, calibration,
+      analysis: { schema_version: 1, video: metadata(video.path), calibration, rallies },
+    });
+    vi.mocked(window.ttcut.loadReviewDraft).mockResolvedValue({
+      schema_version: 1, analysis_id: id, saved_at: '2026-09-29T00:00:00Z',
+      clips: rallies.map((rally) => ({
+        clipId: rally.id, source: 'detected' as const, sourceRallyId: rally.id, rallyIndex: rally.index, bounceCount: rally.bounce_count,
+        defaultStart: rally.start_time_seconds, defaultEnd: rally.end_time_seconds,
+        start: rally.start_time_seconds, end: rally.end_time_seconds, selected: rally.id === 'rally_001',
+      })),
+      reasons: [['rally_002', 'let']],
+      match_score: { names: ['Viv', 'Yan'], text: '5, -4, 10' },
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      setTransform: vi.fn(), clearRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), fillText: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'History' }));
+    await screen.findByRole('heading', { name: 'History' });
+    await waitFor(() => expect(document.querySelector('.history-open')).not.toBeNull());
+    fireEvent.click(document.querySelector('.history-open') as HTMLButtonElement);
+    await waitFor(() => expect((screen.getByRole('checkbox', { name: 'Rally 2' }) as HTMLInputElement).checked).toBe(false));
+    expect(screen.getByRole('combobox', { name: /Why removed\? Rally 2/ })).toHaveValue('let');
+    expect(screen.getByDisplayValue('5, -4, 10')).toBeVisible();
+    expect(window.ttcut.loadReviewDraft).toHaveBeenCalledWith(id);
+  });
+
+  it('undoes and redoes review edits with Command-Z', async () => {
+    bootstrap.settings.language = 'en';
+    const selected = { path: 'C:\\video\\first.mp4', name: 'first.mp4', size: 100, mediaUrl: 'ttcut-media://first' };
+    selectVideos.mockResolvedValue([selected]);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      setTransform: vi.fn(), clearRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), fillText: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose or drop a file here' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Analyze' }));
+    confirmDetectedTable();
+    await waitFor(() => expect(window.ttcut.startAnalysis).toHaveBeenCalled());
+    act(() => taskListener?.({
+      type: 'analysis-result', taskId: 'analysis-task-1', analysisId: '11111111-1111-4111-8111-111111111111', calibration,
+      data: {
+        schema_version: 1, video: metadata(selected.path), calibration,
+        rallies: [
+          { id: 'rally_001', index: 1, bounce_count: 5, start_time_seconds: 1, end_time_seconds: 2 },
+          { id: 'rally_002', index: 2, bounce_count: 6, start_time_seconds: 6, end_time_seconds: 7 },
+        ],
+      },
+    }));
+    const box = () => screen.getByRole('checkbox', { name: 'Rally 2' }) as HTMLInputElement;
+    expect(box().checked).toBe(true);
+    fireEvent.click(box());
+    expect(box().checked).toBe(false);
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    expect(box().checked).toBe(true);
+    fireEvent.keyDown(window, { key: 'z', metaKey: true, shiftKey: true });
+    expect(box().checked).toBe(false);
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    expect(box().checked).toBe(true);
   });
 
   it('edits explicit custom ranges, preserves them on export cancellation, and resets them on back', async () => {

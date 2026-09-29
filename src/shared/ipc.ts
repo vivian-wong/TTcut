@@ -26,6 +26,8 @@ export const IPC = {
   scoreOverlayBurn: 'score-overlay:burn',
   reviewLabelsSave: 'review-labels:save',
   reviewLabelsOpen: 'review-labels:open',
+  reviewDraftSave: 'review-draft:save',
+  reviewDraftLoad: 'review-draft:load',
   outputDirectoryOpen: 'output:directory-open',
   windowMinimize: 'window:minimize',
   windowToggleMaximize: 'window:toggle-maximize',

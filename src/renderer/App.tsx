@@ -81,6 +81,10 @@ function updateErrorMessage(code: string | null, language: Language): string {
     : 'Update check failed. Check your network connection and try again.';
 }
 
+const UNDO_MERGE_MS = 600;
+const REVIEW_DRAFT_SAVE_DELAY_MS = 800;
+const UNDO_LIMIT = 200;
+
 export function App() {
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
   const [settings, setSettings] = useState<AppSettings>({
@@ -108,11 +112,17 @@ export function App() {
   const blurballStage1ConfidenceThreshold = BLURBALL_STAGE1_CONFIDENCE_THRESHOLD_DEFAULT;
   const blurballStage2ConfidenceThreshold = BLURBALL_CONFIDENCE_THRESHOLD_DEFAULT;
   const [customDraft, setCustomDraft] = useState<CustomRallyClip[] | null>(null);
+  // ⌘Z / ⇧⌘Z on the review page. Edits closer together than UNDO_MERGE_MS -- one drag of a
+  // clip edge fires dozens -- make a single step.
+  const draftHistoryRef = useRef<{ past: CustomRallyClip[][]; future: CustomRallyClip[][]; lastEditAt: number }>({ past: [], future: [], lastEditAt: 0 });
   const [matchScore, setMatchScore] = useState<MatchScoreInput>(EMPTY_MATCH_SCORE);
   // the clips of the last combined export, in output order, for placing the score tally
   const [exportedClips, setExportedClips] = useState<CustomRallyClip[] | null>(null);
   const [scoreBurnedPath, setScoreBurnedPath] = useState<string | null>(null);
   const [removalReasons, setRemovalReasons] = useState<Map<string, RemovalReason>>(new Map());
+  // Review edits are saved as they happen and restored when the video is reopened from
+  // History. While a saved draft is being loaded, nothing is saved over it.
+  const restoringDraftRef = useRef(false);
   // "Analyze" finds the table and then starts analysis on its own, with no confirm step
   const autoAnalyzeRef = useRef(false);
   const [customOutputs, setCustomOutputs] = useState<NonNullable<ExportRequest['outputs']>>({
@@ -337,14 +347,14 @@ export function App() {
   // Review: decode every clip in the draft, so the score can point at the ones that are not points.
   const clipFlags = useMemo(() => {
     const clips = customDraft ?? [];
-    return reviewFlags(clips, rallyIndex, decodeClips(clips, rallyIndex, scoreGames));
-  }, [customDraft, rallyIndex, scoreGames]);
+    return reviewFlags(clips, rallyIndex, decodeClips(clips, rallyIndex, scoreGames, matchScore.firstServer));
+  }, [customDraft, rallyIndex, scoreGames, matchScore.firstServer]);
   // Export: decode only what was exported, in output order, and place it on the output timeline.
   const scoreSpans = useMemo(() => {
     if (!exportedClips) return null;
-    const reading = decodeClips(exportedClips, rallyIndex, scoreGames);
+    const reading = decodeClips(exportedClips, rallyIndex, scoreGames, matchScore.firstServer);
     return reading ? scoreTimeline(exportedClips, reading.clips) : null;
-  }, [exportedClips, rallyIndex, scoreGames]);
+  }, [exportedClips, rallyIndex, scoreGames, matchScore.firstServer]);
   const selectedCount = mode === 'all'
     ? analysis?.rallies.length ?? 0
     : mode === 'highlight'
@@ -354,6 +364,7 @@ export function App() {
   // After analysis every clip goes straight to review; nothing is dropped automatically.
   function enterReview(result: AnalysisResultV1) {
     setMode('custom');
+    clearDraftHistory();
     setCustomDraft(createCustomClipDraft(
       result.rallies,
       settingsRef.current.pre_roll_seconds,
@@ -368,9 +379,69 @@ export function App() {
     setStep('custom');
   }
 
+  const clearDraftHistory = () => { draftHistoryRef.current = { past: [], future: [], lastEditAt: 0 }; };
+
+  const editDraft = (next: CustomRallyClip[] | null) => {
+    const history = draftHistoryRef.current;
+    const now = Date.now();
+    if (customDraft && next && next !== customDraft) {
+      if (now - history.lastEditAt > UNDO_MERGE_MS) {
+        history.past.push(customDraft);
+        if (history.past.length > UNDO_LIMIT) history.past.shift();
+      }
+      history.lastEditAt = now;
+      history.future = [];
+    }
+    setCustomDraft(next);
+  };
+
+  const stepDraftHistory = (direction: 'undo' | 'redo') => {
+    const history = draftHistoryRef.current;
+    const from = direction === 'undo' ? history.past : history.future;
+    const to = direction === 'undo' ? history.future : history.past;
+    const target = from.pop();
+    if (!target || !customDraft) return;
+    to.push(customDraft);
+    history.lastEditAt = 0;
+    setCustomDraft(target);
+  };
+
+  useEffect(() => {
+    if (step !== 'custom' || !analysisId || !customDraft || restoringDraftRef.current) return undefined;
+    const timer = window.setTimeout(() => {
+      void Promise.resolve(window.ttcut.saveReviewDraft({
+        schema_version: 1,
+        analysis_id: analysisId,
+        saved_at: new Date().toISOString(),
+        clips: customDraft,
+        reasons: [...removalReasons],
+        match_score: matchScore,
+      })).catch(() => undefined);
+    }, REVIEW_DRAFT_SAVE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [step, analysisId, customDraft, removalReasons, matchScore]);
+
+  useEffect(() => {
+    if (step !== 'custom') return undefined;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      const redo = (key === 'z' && event.shiftKey) || (key === 'y' && !event.shiftKey);
+      if (key !== 'z' && !redo) return;
+      const target = event.target;
+      // text fields keep their own undo
+      if (target instanceof Element && target.closest('input[type="text"], input:not([type]), textarea, [contenteditable="true"]')) return;
+      event.preventDefault();
+      stepDraftHistory(redo ? 'redo' : 'undo');
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  });
+
   const openCustomEditor = () => {
     if (!analysis) return;
     setMode('custom');
+    clearDraftHistory();
     setCustomDraft(createCustomClipDraft(
       analysis.rallies,
       settings.pre_roll_seconds,
@@ -515,8 +586,23 @@ export function App() {
       setCustomOutputs({ combined_video: true, rally_videos: false, premiere_xml: false });
       setExportResult(null);
       setError(null);
+      restoringDraftRef.current = true;
       enterReview(opened.analysis);
       setView('auto');
+      try {
+        const saved = await window.ttcut.loadReviewDraft(opened.analysisId);
+        const duration = opened.analysis.video.duration_seconds;
+        if (saved && saved.clips.length && saved.clips.every((clip) => clip.start >= 0 && clip.end <= duration + 1e-6 && clip.end > clip.start)) {
+          setCustomDraft(saved.clips);
+          setRemovalReasons(new Map(saved.reasons));
+          const { firstServer, ...score } = saved.match_score;
+          setMatchScore(firstServer ? { ...score, firstServer } : score);
+        }
+      } catch {
+        // a draft that cannot be read just means starting from the detected rallies
+      } finally {
+        restoringDraftRef.current = false;
+      }
     } catch (caught) {
       const code = errorCode(caught);
       await loadHistory();
@@ -990,13 +1076,13 @@ export function App() {
                 mediaAvailable={Boolean(platformSupported && bootstrap?.components.media.available)}
                 outputs={customOutputs}
                 onOutputsChange={setCustomOutputs}
-                onClipsChange={setCustomDraft}
+                onClipsChange={editDraft}
                 onToggleAll={(selected) => {
                   if (!selected) {
-                    setCustomDraft((current) => current?.map((clip) => ({ ...clip, selected: false })) ?? null);
+                    editDraft(customDraft.map((clip) => ({ ...clip, selected: false })));
                     return;
                   }
-                  setCustomDraft((current) => current?.reduce(
+                  editDraft(customDraft.reduce(
                     (next, clip) => setCustomClipSelected(
                       next,
                       clip.clipId,
@@ -1004,8 +1090,8 @@ export function App() {
                       analysis.video.duration_seconds,
                       analysis.video.fps,
                     ),
-                    current,
-                  ) ?? null);
+                    customDraft,
+                  ));
                 }}
                 flags={clipFlags}
                 scorePanel={<MatchScoreFields value={matchScore} onChange={setMatchScore} translations={t} />}

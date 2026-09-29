@@ -41,7 +41,7 @@ export type ReviewLabelsRecord = {
     width: number;
     height: number;
   };
-  match_score: { names: [string, string]; text: string } | null;
+  match_score: { names: [string, string]; text: string; first_server?: 'a' | 'b' | undefined } | null;
   clips: ReviewLabel[];
 };
 
@@ -52,7 +52,7 @@ export function buildReviewLabels(input: {
   clips: readonly CustomRallyClip[];
   reasons: ReadonlyMap<string, RemovalReason>;
   flags: ReadonlyMap<string, 'not-point' | 'check'>;
-  matchScore: { names: [string, string]; text: string };
+  matchScore: { names: [string, string]; text: string; firstServer?: 'a' | 'b' };
   savedAt?: Date;
 }): ReviewLabelsRecord {
   const { analysis, clips, reasons, flags } = input;
@@ -118,7 +118,11 @@ export function buildReviewLabels(input: {
       height: analysis.video.height,
     },
     match_score: input.matchScore.text.trim() || input.matchScore.names.some(Boolean)
-      ? { names: input.matchScore.names, text: input.matchScore.text }
+      ? {
+        names: input.matchScore.names,
+        text: input.matchScore.text,
+        ...(input.matchScore.firstServer ? { first_server: input.matchScore.firstServer } : {}),
+      }
       : null,
     clips: labels,
   };

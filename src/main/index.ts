@@ -1,5 +1,7 @@
 import { burnScoreOverlay, scoreOverlayRequestSchema } from './score-overlay';
+import type { ReviewDraft } from '../shared/api';
 import { openReviewLabelsDirectory, reviewLabelsSchema, saveReviewLabels } from './review-labels';
+import { clearReviewDrafts, deleteReviewDraft, loadReviewDraft, reviewDraftSchema, saveReviewDraft } from './review-drafts';
 import path from 'node:path';
 import { stat, writeFile } from 'node:fs/promises';
 import {
@@ -252,15 +254,18 @@ function registerIpc(): void {
     if (hasActiveTasks()) throw new Error('TASK_BUSY');
     if (typeof id !== 'string') throw new Error('INVALID_REQUEST');
     await getHistoryStore().delete(id);
+    await deleteReviewDraft(id);
   });
   ipcMain.handle(IPC.analysisDelete, async (_event, id: unknown) => {
     if (hasActiveTasks()) throw new Error('TASK_BUSY');
     if (typeof id !== 'string') throw new Error('INVALID_REQUEST');
     await getHistoryStore().delete(id);
+    await deleteReviewDraft(id);
   });
   ipcMain.handle(IPC.historyClear, async () => {
     if (hasActiveTasks()) throw new Error('TASK_BUSY');
     await getHistoryStore().clear();
+    await clearReviewDrafts();
   });
   ipcMain.handle(IPC.taskCancel, (_event, taskId: unknown) => {
     if (typeof taskId !== 'string') throw new Error('INVALID_REQUEST');
@@ -270,6 +275,13 @@ function registerIpc(): void {
     await saveReviewLabels(reviewLabelsSchema.parse(value));
   });
   ipcMain.handle(IPC.reviewLabelsOpen, () => openReviewLabelsDirectory());
+  ipcMain.handle(IPC.reviewDraftSave, async (_event, value: unknown) => {
+    await saveReviewDraft(reviewDraftSchema.parse(value) as ReviewDraft);
+  });
+  ipcMain.handle(IPC.reviewDraftLoad, async (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('INVALID_REQUEST');
+    return loadReviewDraft(id);
+  });
   ipcMain.handle(IPC.scoreOverlayBurn, async (_event, value: unknown) => {
     return burnScoreOverlay(scoreOverlayRequestSchema.parse(value));
   });

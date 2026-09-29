@@ -113,6 +113,8 @@ export interface TTcutApi {
   burnScoreOverlay(request: ScoreOverlayRequest): Promise<ScoreOverlayResult>;
   saveReviewLabels(record: ReviewLabelsRecord): Promise<void>;
   openReviewLabels(): Promise<void>;
+  saveReviewDraft(draft: ReviewDraft): Promise<void>;
+  loadReviewDraft(analysisId: string): Promise<ReviewDraft | null>;
   openOutputDirectory(path: string): Promise<void>;
   revealLogs(): Promise<void>;
   openLicenses(): Promise<void>;
@@ -136,3 +138,13 @@ export type ScoreOverlayRequest = {
   frames: { start: number; end: number; png: string }[];  // output-video seconds, base64 PNG
 };
 export type ScoreOverlayResult = { outputPath: string; outputName: string; mediaUrl: string };
+
+/** The review screen's working state for one analysis, restored when it is reopened. */
+export type ReviewDraft = {
+  schema_version: 1;
+  analysis_id: string;
+  saved_at: string;
+  clips: import('../domain/custom-clips').CustomRallyClip[];
+  reasons: [string, import('../domain/review-labels').RemovalReason][];
+  match_score: { names: [string, string]; text: string; firstServer?: 'a' | 'b' | undefined };
+};
