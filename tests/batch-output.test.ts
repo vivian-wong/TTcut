@@ -14,18 +14,18 @@ describe('batch output naming', () => {
   it('uses the source directory and increments collisions', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'ttcut-batch-output-'));
     temporaryDirectories.push(root);
-    const source = path.join(root, '比赛.mp4');
-    const first = path.join(root, '比赛_TTcut_精彩回合_5板.mp4');
+    const source = path.join(root, 'match.mp4');
+    const first = path.join(root, 'match - highlights 5+ bounces.mp4');
     await writeFile(source, 'source');
     await writeFile(first, 'existing');
-    await expect(uniqueOutput(source, '精彩回合_5板')).resolves.toBe(path.join(root, '比赛_TTcut_精彩回合_5板_2.mp4'));
+    await expect(uniqueOutput(source, 'highlights 5+ bounces')).resolves.toBe(path.join(root, 'match - highlights 5+ bounces (2).mp4'));
   });
 
   it('exports a MOV source to an MP4 path', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'ttcut-batch-output-'));
     temporaryDirectories.push(root);
-    const source = path.join(root, '竖屏比赛.MOV');
+    const source = path.join(root, 'portrait match.MOV');
     await writeFile(source, 'source');
-    await expect(uniqueOutput(source, '所有回合')).resolves.toBe(path.join(root, '竖屏比赛_TTcut_所有回合.mp4'));
+    await expect(uniqueOutput(source, 'all rallies')).resolves.toBe(path.join(root, 'portrait match - all rallies.mp4'));
   });
 });

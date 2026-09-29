@@ -254,7 +254,7 @@ describe('export task start and terminal lifecycle', () => {
       .filter((event): event is Extract<AppEvent, { type: 'export-result' }> => event.type === 'export-result')
       .flatMap((event) => event.data.kind === 'custom-artifacts' ? [event.data.outputDirectory] : []);
     expect(directories).toHaveLength(2);
-    expect(directories[1]).toMatch(/_2$/);
+    expect(directories[1]).toMatch(/ - rallies \(2\)$/);
   });
 
   it('retains XML and reports partial success when a rally video fails', async () => {

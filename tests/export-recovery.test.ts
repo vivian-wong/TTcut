@@ -35,14 +35,14 @@ describe('usable export output recovery', () => {
   it('uses a collision-safe warning name when the normal output becomes occupied', async () => {
     const partial = path.join(directory, '.output.partial.mp4');
     const output = path.join(directory, 'output.mp4');
-    const firstRecovery = path.join(directory, 'output_with_warning.mp4');
+    const firstRecovery = path.join(directory, 'output with warning.mp4');
     await writeFile(partial, 'completed output');
     await writeFile(output, 'occupied output');
     await writeFile(firstRecovery, 'older recovery');
 
     const retained = await retainUsableExportOutput(partial, output, async () => true);
 
-    expect(retained).toEqual({ path: path.join(directory, 'output_with_warning_2.mp4'), renamed: true });
+    expect(retained).toEqual({ path: path.join(directory, 'output with warning (2).mp4'), renamed: true });
     await expect(access(retained!.path)).resolves.toBeUndefined();
     await expect(access(partial)).rejects.toThrow();
   });

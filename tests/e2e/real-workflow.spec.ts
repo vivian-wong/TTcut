@@ -670,12 +670,12 @@ test('real CUDA analysis, single-rally export, and final preview', async ({}, te
     expect(path.dirname(artifactDirectory!)).toBe(fixtureDir);
     const artifacts = await readdir(artifactDirectory!);
     expect(artifacts.sort()).toEqual([
-      '001_回合001.mp4',
-      `${path.basename(fixtureVideo, path.extname(fixtureVideo))}_TTcut_自定义.xml`,
+      'Rally 001.mp4',
+      `${path.basename(fixtureVideo, path.extname(fixtureVideo))} - rallies.xml`,
     ]);
-    const rallyVideo = path.join(artifactDirectory!, '001_回合001.mp4');
+    const rallyVideo = path.join(artifactDirectory!, 'Rally 001.mp4');
     expect((await stat(rallyVideo)).size).toBeGreaterThan(100_000);
-    const premiereXml = await readFile(path.join(artifactDirectory!, `${path.basename(fixtureVideo, path.extname(fixtureVideo))}_TTcut_自定义.xml`), 'utf8');
+    const premiereXml = await readFile(path.join(artifactDirectory!, `${path.basename(fixtureVideo, path.extname(fixtureVideo))} - rallies.xml`), 'utf8');
     expect(premiereXml).toContain('<xmeml version="4">');
     expect(premiereXml).toContain('<linkclipref>audio-1-1</linkclipref>');
     expect(premiereXml).toContain('<pathurl>file:///');

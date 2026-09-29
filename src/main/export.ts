@@ -124,13 +124,26 @@ async function available(filePath: string): Promise<boolean> {
   }
 }
 
+// Output names read as plain English next to the source video: "match - all rallies.mp4",
+// "match - rallies/Rally 001.mp4". A second export of the same kind gets " (2)".
+export const OUTPUT_LABELS: Record<ExportRequest['selection']['mode'], string> = {
+  all: 'all rallies',
+  highlight: 'highlights',
+  custom: 'rallies',
+};
+export const RALLY_FOLDER_LABEL = 'rallies';
+
+export function rallyClipName(position: number): string {
+  return `Rally ${String(position).padStart(3, '0')}`;
+}
+
 export async function uniqueOutput(input: string, suffixLabel: string): Promise<string> {
   const directory = path.dirname(input);
   const base = path.basename(input, path.extname(input));
   let suffix = 1;
   while (true) {
-    const stem = `${base}_TTcut_${suffixLabel}`;
-    const name = suffix === 1 ? `${stem}.mp4` : `${stem}_${suffix}.mp4`;
+    const stem = `${base} - ${suffixLabel}`;
+    const name = suffix === 1 ? `${stem}.mp4` : `${stem} (${suffix}).mp4`;
     const candidate = path.join(directory, name);
     if (!(await available(candidate))) return candidate;
     suffix += 1;
@@ -142,8 +155,8 @@ async function uniqueWarningOutput(output: string): Promise<string> {
   const base = path.basename(output, path.extname(output));
   let suffix = 1;
   while (true) {
-    const stem = `${base}_with_warning`;
-    const candidate = path.join(directory, suffix === 1 ? `${stem}.mp4` : `${stem}_${suffix}.mp4`);
+    const stem = `${base} with warning`;
+    const candidate = path.join(directory, suffix === 1 ? `${stem}.mp4` : `${stem} (${suffix}).mp4`);
     if (!(await available(candidate))) return candidate;
     suffix += 1;
   }
@@ -171,11 +184,11 @@ export async function retainUsableExportOutput(
 
 async function chooseOutput(window: BrowserWindow, input: string, request: ExportRequest): Promise<string> {
   const base = path.basename(input, path.extname(input));
-  const label = (request.mode_label ?? request.selection.mode).replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').trim();
-  if (request.destination === 'source') return uniqueOutput(input, label || request.selection.mode);
+  const label = (request.mode_label ?? OUTPUT_LABELS[request.selection.mode]).replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').trim();
+  if (request.destination === 'source') return uniqueOutput(input, label || OUTPUT_LABELS[request.selection.mode]);
   const result = await dialog.showSaveDialog(window, {
     title: 'Save TTcut video',
-    defaultPath: path.join(path.dirname(input), `${base}_TTcut.mp4`),
+    defaultPath: path.join(path.dirname(input), `${base} - ${OUTPUT_LABELS[request.selection.mode]}.mp4`),
     filters: [{ name: 'MP4 video', extensions: ['mp4'] }],
   });
   if (result.canceled || !result.filePath) throw new Error('EXPORT_CANCELLED');
@@ -187,7 +200,7 @@ async function createCustomArtifactDirectory(input: string): Promise<string> {
   const base = path.basename(input, path.extname(input));
   let suffix = 1;
   while (true) {
-    const name = suffix === 1 ? `${base}_TTcut_自定义` : `${base}_TTcut_自定义_${suffix}`;
+    const name = suffix === 1 ? `${base} - ${RALLY_FOLDER_LABEL}` : `${base} - ${RALLY_FOLDER_LABEL} (${suffix})`;
     const candidate = path.join(directory, name);
     try {
       await mkdir(candidate);
@@ -918,11 +931,11 @@ async function executeCustomArtifactExport(
         assertExportNotCancelled(taskId);
         send(window, { type: 'progress', data: { taskId, kind: 'export', stage: 'writing-xml', percent: 2, current: 0, total: segments.length } });
         const base = path.basename(sourceVideoPath, path.extname(sourceVideoPath));
-        const finalPath = path.join(outputDirectory, `${base}_TTcut_自定义.xml`);
-        partialPath = path.join(outputDirectory, `.${base}_TTcut_自定义.${taskId}.partial.xml`);
+        const finalPath = path.join(outputDirectory, `${base} - ${RALLY_FOLDER_LABEL}.xml`);
+        partialPath = path.join(outputDirectory, `.${base} - ${RALLY_FOLDER_LABEL}.${taskId}.partial.xml`);
         let xmlMetadata = analysis.video;
         if (analysis.processing?.mode === 'normalized_cfr') {
-          const cfrName = `${base}_TTcut_CFR.mp4`;
+          const cfrName = `${base} - constant frame rate.mp4`;
           const cfrPath = path.join(outputDirectory, cfrName);
           cfrPartialPath = path.join(outputDirectory, `.${cfrName}.${taskId}.partial`);
           await copyFile(analysis.video.path, cfrPartialPath);
@@ -932,7 +945,7 @@ async function executeCustomArtifactExport(
           cfrFinalPath = cfrPath;
           xmlMetadata = { ...analysis.video, path: cfrPath };
         }
-        const generated = buildPremiereXml(xmlMetadata, segments, `${base}_TTcut_自定义`);
+        const generated = buildPremiereXml(xmlMetadata, segments, `${base} - ${RALLY_FOLDER_LABEL}`);
         await writeFile(partialPath, generated.xml, 'utf8');
         assertExportNotCancelled(taskId);
         await rename(partialPath, finalPath);
@@ -983,7 +996,7 @@ async function executeCustomArtifactExport(
       if (keyframes) for (const [offset, segment] of segments.entries()) {
         assertExportNotCancelled(taskId);
         const position = offset + 1;
-        const filename = `${String(position).padStart(3, '0')}_回合${String(segment.rallyIndex).padStart(3, '0')}.mp4`;
+        const filename = `${rallyClipName(position)}.mp4`;
         const finalPath = path.join(outputDirectory, filename);
         const partialPath = path.join(outputDirectory, `.${filename}.${taskId}.partial.mp4`);
         const percent = 5 + Math.round((offset / segments.length) * 90);

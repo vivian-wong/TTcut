@@ -91,9 +91,9 @@ async function createItems(videos: SelectedVideo[]): Promise<BatchItem[]> {
 }
 
 function modeLabel(item: BatchItem): string {
-  if (item.mode === 'all') return '所有回合';
-  if (item.mode === 'highlight') return `精彩回合_${item.threshold}板`;
-  return '只分析';
+  if (item.mode === 'all') return 'all rallies';
+  if (item.mode === 'highlight') return `highlights ${item.threshold}+ bounces`;
+  return 'analysis only';
 }
 
 function hasPendingCalibration(items: BatchItem[]): boolean {
@@ -674,8 +674,8 @@ export function MultiTaskPage({
                     name: item.video.name,
                     width: item.metadata.width,
                     height: item.metadata.height,
-                  }) : item.analysisId && onOpenAnalysis(item.analysisId)}>{item.outputPath ? '预览输出' : '查看分析'}</button>
-                  <button className="secondary" type="button" onClick={() => void window.ttcut.revealOutput(item.outputPath ?? item.video.path)}>打开文件夹</button>
+                  }) : item.analysisId && onOpenAnalysis(item.analysisId)}>{item.outputPath ? 'Preview output' : 'View analysis'}</button>
+                  <button className="secondary" type="button" onClick={() => void window.ttcut.revealOutput(item.outputPath ?? item.video.path)}>Open folder</button>
                 </div>
               ) : item.processingStatus === 'failed' && item.recoveredOutputPath ? (
                 <div className="batch-actions">
@@ -685,7 +685,7 @@ export function MultiTaskPage({
               ) : (
                 <>
                   <div className="batch-mode">
-                    <div className="batch-mode-options" role="group" aria-label={`${item.video.name} 的剪辑模式`}>
+                    <div className="batch-mode-options" role="group" aria-label={`Cutting mode for ${item.video.name}`}>
                       {([
                         ['all', text.all],
                         ['highlight', text.highlight],

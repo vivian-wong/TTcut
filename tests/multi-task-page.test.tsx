@@ -118,7 +118,7 @@ describe('multi-task clipping', () => {
     expect(startAutoCalibration.mock.calls[1]?.[0]).toMatchObject({ videoPath: videos[1]!.path });
     await finishCalibration('calibration-task-2');
 
-    const group = screen.getByRole('group', { name: 'first.mp4 的剪辑模式' });
+    const group = screen.getByRole('group', { name: 'Cutting mode for first.mp4' });
     const highlight = within(group).getByRole('button', { name: '精彩回合' });
     await waitFor(() => expect(highlight).not.toBeDisabled());
     fireEvent.click(highlight);
@@ -174,7 +174,7 @@ describe('multi-task clipping', () => {
       taskId: 'export-task-1',
       data: {
         taskId: 'export-task-1', analysisId: '11111111-1111-4111-8111-111111111111',
-        outputPath: 'C:\\video\\first_TTcut_所有回合.mp4', outputName: 'first_TTcut_所有回合.mp4', mediaUrl: 'ttcut-media://output',
+        outputPath: 'C:\\video\\first - all rallies.mp4', outputName: 'first - all rallies.mp4', mediaUrl: 'ttcut-media://output',
         timing: {
           targetSeconds: 10,
           actualSeconds: 10.05,
@@ -314,8 +314,8 @@ describe('multi-task clipping', () => {
       data: {
         taskId: 'export-task-1',
         analysisId: '22222222-2222-4222-8222-222222222222',
-        outputPath: 'C:\\video\\second_TTcut_所有回合.mp4',
-        outputName: 'second_TTcut_所有回合.mp4',
+        outputPath: 'C:\\video\\second - all rallies.mp4',
+        outputName: 'second - all rallies.mp4',
         mediaUrl: 'ttcut-media://second-output',
         timing: {
           targetSeconds: 10,
@@ -411,7 +411,7 @@ describe('multi-task clipping', () => {
     await waitFor(() => expect(startAutoCalibration).toHaveBeenCalledTimes(2));
     await finishCalibration('calibration-task-2');
 
-    const secondModes = screen.getByRole('group', { name: 'second.mp4 的剪辑模式' });
+    const secondModes = screen.getByRole('group', { name: 'Cutting mode for second.mp4' });
     fireEvent.click(within(secondModes).getByRole('button', { name: '只分析' }));
     fireEvent.click(screen.getByRole('button', { name: '开始分析剪辑' }));
     await waitFor(() => expect(startAnalysis).toHaveBeenCalledTimes(1));
@@ -452,7 +452,7 @@ describe('multi-task clipping', () => {
     await waitFor(() => expect(startAutoCalibration).toHaveBeenCalledTimes(2));
     await finishCalibration('calibration-task-2');
 
-    const firstModes = screen.getByRole('group', { name: 'first.mp4 的剪辑模式' });
+    const firstModes = screen.getByRole('group', { name: 'Cutting mode for first.mp4' });
     fireEvent.click(within(firstModes).getByRole('button', { name: '只分析' }));
     fireEvent.click(screen.getByRole('button', { name: '开始分析剪辑' }));
     await waitFor(() => expect(startAnalysis).toHaveBeenCalledTimes(1));

@@ -96,7 +96,7 @@ async function scoredOutputPath(source: string): Promise<string> {
   const directory = path.dirname(source);
   const base = path.basename(source, path.extname(source));
   for (let suffix = 1; ; suffix += 1) {
-    const candidate = path.join(directory, suffix === 1 ? `${base}_score.mp4` : `${base}_score_${suffix}.mp4`);
+    const candidate = path.join(directory, suffix === 1 ? `${base} with score.mp4` : `${base} with score (${suffix}).mp4`);
     if (!(await exists(candidate))) return candidate;
   }
 }
