@@ -242,6 +242,10 @@ export const rallySchema = z.object({
   bounce_count: z.number().int().positive(),
   start_time_seconds: finiteNumber.nonnegative(),
   end_time_seconds: finiteNumber.positive(),
+  // Review and scoring evidence. Absent on analyses from before it existed.
+  confidence: finiteNumber.min(0).max(1).optional(),
+  serve_side: z.union([z.literal(0), z.literal(1)]).optional(),
+  last_bounce_side: z.union([z.literal(0), z.literal(1)]).optional(),
 }).strict().refine(
   (rally) => rally.end_time_seconds > rally.start_time_seconds,
   { message: 'Rally end time must be after start time' },

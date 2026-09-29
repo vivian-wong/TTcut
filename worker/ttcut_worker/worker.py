@@ -199,6 +199,10 @@ def analyze(request: dict) -> dict:
             "bounce_count": rally.bounce_count,
             "start_time_seconds": round(start, 6),
             "end_time_seconds": round(end, 6),
+            **({"confidence": rally.confidence} if rally.confidence is not None else {}),
+            **({"serve_side": rally.serve_side} if rally.serve_side is not None else {}),
+            **({"last_bounce_side": rally.last_bounce_side}
+               if rally.last_bounce_side is not None else {}),
         })
     emit({"type": "progress", "task_id": task_id, "stage": "postprocess", "current": 1, "total": 1, "percent": 100.0})
     result = {

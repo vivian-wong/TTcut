@@ -13,7 +13,9 @@ from .rally_params import (
     LEGACY_RALLY_MAX_GAP_SECONDS,
     RallyParams,
 )
-from .rally_segmenter import segment
+from .blurball_bounce import TABLE_LENGTH_MARGIN_CM, TABLE_WIDTH_MARGIN_CM
+from .calibration import TABLE_LENGTH_CM, TABLE_WIDTH_CM
+from .rally_segmenter import logits, segment
 from .table_geometry import NetGeometry
 from .types import RallySummary, TrajectoryPoint
 
@@ -83,6 +85,9 @@ def _group_by_features(
     bounce_times = np.sort(np.array(
         [point.time for point in points if point.frame in set(bounce_frames)],
         dtype=np.float64))
+    probability = 1.0 / (1.0 + np.exp(-np.clip(logits(features, params), -30, 30)))
+    table_bounce_times, table_bounce_sides = _table_bounces(
+        points, bounce_frames, calibration, net_geometry)
 
     summaries = []
     for start_time, end_time in intervals:
@@ -98,8 +103,45 @@ def _group_by_features(
             # The result schema requires a positive count and the highlight filter reads it,
             # so a rally the bounce detector missed still reports 1 rather than 0.
             bounce_count=max(1, counted),
+            **_rally_evidence(start_time, end_time, params, times, probability,
+                              table_bounce_times, table_bounce_sides),
         ))
     return tuple(summaries)
+
+
+def _table_bounces(points, bounce_frames, calibration, net_geometry):
+    """(times, sides) of bounces that landed on the table; side 1 is the positive net offset."""
+    by_frame = {point.frame: point for point in points}
+    found = [by_frame[frame] for frame in bounce_frames if frame in by_frame]
+    if not found:
+        return np.zeros(0), np.zeros(0, dtype=int)
+    table_x, table_y = calibration.image_to_table_array(
+        [point.x for point in found], [point.y for point in found])
+    on_table = (
+        (np.abs(table_x - TABLE_LENGTH_CM / 2) <= TABLE_LENGTH_CM / 2 + TABLE_LENGTH_MARGIN_CM)
+        & (np.abs(table_y - TABLE_WIDTH_CM / 2) <= TABLE_WIDTH_CM / 2 + TABLE_WIDTH_MARGIN_CM))
+    offset = np.where(net_geometry.axis == "length", table_x, table_y) - net_geometry.position_cm
+    times = np.array([point.time for point in found])
+    order = np.argsort(times[on_table])
+    return times[on_table][order], (offset[on_table] > 0).astype(int)[order]
+
+
+def _rally_evidence(start, end, params, times, probability, bounce_times, bounce_sides):
+    """What the review step and the score decoder read about one clip."""
+    play = (times >= start + params.lead_in_seconds) & (times < end - params.lead_out_seconds)
+    if not play.any():
+        play = (times >= start) & (times < end)
+    confidence = float(probability[play].mean()) if play.any() else None
+    inside = (bounce_times >= start) & (bounce_times < end)
+    in_play = inside & (bounce_times < end - params.lead_out_seconds)
+    return {
+        "confidence": round(confidence, 4) if confidence is not None else None,
+        # the serve lands on the server's own side first
+        "serve_side": int(bounce_sides[inside][0]) if inside.any() else None,
+        # the last good bounce is on the side of whoever failed to return it
+        "last_bounce_side": (int(bounce_sides[in_play][-1]) if in_play.any()
+                             else int(bounce_sides[inside][-1]) if inside.any() else None),
+    }
 
 
 def _group_by_bounce_gap(

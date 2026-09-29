@@ -37,4 +37,8 @@ class RallySummary:
     start_time: float
     end_time: float
     bounce_count: int
+    # Review and scoring evidence; None from the bounce-gap fallback, which has neither.
+    confidence: float | None = None       # mean in-play probability over the clip, 0..1
+    serve_side: int | None = None         # side of the first on-table bounce, 0 or 1
+    last_bounce_side: int | None = None   # side of the last on-table bounce in play
 
