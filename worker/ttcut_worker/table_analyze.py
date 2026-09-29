@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 import torch
 
+from .table_corners import RecoveredTable, recover_table
 from .calibration import TableCalibration
 from .errors import (
     AutoCalibrationError,
@@ -482,11 +483,27 @@ def analyze_table(
             progress_callback,
         )
         fixed_points, fixed_keypoints = _aggregate_nearest_pairs(predictions)
-        first_sample, second_sample = _select_coherent_corner_pair(
-            predictions,
-            video_info["width"],
-            video_info["height"],
-        )
+        try:
+            first_sample, second_sample = _select_coherent_corner_pair(
+                predictions,
+                video_info["width"],
+                video_info["height"],
+            )
+        except AutoCalibrationError:
+            # The model could not agree on four corners -- the far ones are behind the net,
+            # or a player is in the way. Recover the table from the corners it does agree
+            # on, the white edge lines and the net, or hand over to manual calibration.
+            recovered = recover_table(
+                [frame for _, _, frame, _ in samples], predictions,
+                video_info["width"], video_info["height"], validate=_validate_table_geometry)
+            if recovered is None:
+                raise
+            calibration = TableCalibration.from_points(
+                video_info["width"], video_info["height"], recovered.points)
+            _validate_table_geometry(calibration)
+            return calibration, _analysis_record(
+                identifier, device, model_load_seconds, video_info, predictions, fixed_keypoints,
+                recovered)
         for point_index in CORNER_INDICES:
             first_point = predictions[first_sample]["points"][point_index].astype(np.float64)
             second_point = predictions[second_sample]["points"][point_index].astype(np.float64)
@@ -516,7 +533,13 @@ def analyze_table(
     except Exception as exc:
         raise AutoCalibrationError("Automatic table calibration failed.") from exc
 
-    return calibration, {
+    return calibration, _analysis_record(
+        identifier, device, model_load_seconds, video_info, predictions, fixed_keypoints)
+
+
+def _analysis_record(identifier, device, model_load_seconds, video_info, predictions,
+                     fixed_keypoints, recovered: RecoveredTable | None = None) -> dict:
+    record = {
         "schema_version": 1,
         "model": {
             "id": "table_analyze",
@@ -530,3 +553,11 @@ def analyze_table(
         "aggregation_rule": "closest_valid_pair_mean",
         "fixed_keypoints": fixed_keypoints,
     }
+    if recovered is not None:
+        # recovered corners are ordered so the top edge is a long side
+        record["table_recovery"] = {
+            "method": recovered.method,
+            "net_error_cm": recovered.net_error_cm,
+            "net_axis": "length",
+        }
+    return record

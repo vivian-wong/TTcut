@@ -104,6 +104,10 @@ def resolve_net_geometry(calibration: TableCalibration | None,
     """
     if calibration is None:
         return None
+    recovery = table_analysis.get("table_recovery") if isinstance(table_analysis, dict) else None
+    if isinstance(recovery, dict) and recovery.get("net_axis") == "length":
+        # a recovered table was checked against the net line and ordered long side first
+        return NetGeometry("length", TABLE_LENGTH_CM / 2, TABLE_LENGTH_CM / 2, "keypoints")
     if table_analysis:
         resolved = _from_keypoints(calibration, table_analysis)
         if resolved is not None:

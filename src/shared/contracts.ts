@@ -129,6 +129,13 @@ export const tableAnalysisSchema = z.object({
   }),
   aggregation_rule: z.literal('closest_valid_pair_mean'),
   fixed_keypoints: z.array(fixedTableKeypointSchema).length(13),
+  // Present when the model could not agree on four corners and the table was recovered
+  // from its edges and the net instead.
+  table_recovery: z.object({
+    method: z.enum(['edge_outline', 'edge_outline_half', 'net_sides_half']),
+    net_error_cm: finiteNumber.nonnegative(),
+    net_axis: z.literal('length'),
+  }).strict().optional(),
 }).strict();
 
 export const calibrationSchema = z.object({
