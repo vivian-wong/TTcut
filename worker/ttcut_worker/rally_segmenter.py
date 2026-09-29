@@ -24,7 +24,8 @@ Interval = tuple[float, float]
 
 def logits(features: RallyFeatures, params: RallyParams) -> np.ndarray:
     scale = np.asarray(params.feature_scale, dtype=np.float64)
-    standardised = (features.matrix - np.asarray(params.feature_mean)) / np.where(
+    standardised = (features.columns(params.feature_names)
+                    - np.asarray(params.feature_mean)) / np.where(
         scale > 0, scale, 1.0)
     return standardised @ np.asarray(params.weights, dtype=np.float64) + params.intercept
 

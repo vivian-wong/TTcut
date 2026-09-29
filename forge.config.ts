@@ -21,7 +21,7 @@ const config: ForgeConfig = {
     icon: path.resolve(process.env.TTCUT_MAC_ICON?.trim() || 'public/ttcut-icon.png'),
     executableName: 'TTcut',
     ignore: ignoreUnbuiltSource,
-    extraResource: ['.runtime/worker', '.runtime/release-metadata', 'resources'],
+    extraResource: ['.runtime/worker', '.runtime/release-metadata', '.runtime/pose', 'resources'],
     ...(process.env.TTCUT_MAC_SIGNING_IDENTITY ? {
       osxSign: { identity: process.env.TTCUT_MAC_SIGNING_IDENTITY },
     } : {}),

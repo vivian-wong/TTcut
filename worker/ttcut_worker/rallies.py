@@ -6,6 +6,7 @@ from typing import Sequence
 import numpy as np
 
 from .calibration import TableCalibration
+from .pose import PoseSignals
 from .rally_features import rally_features
 from .rally_params import (
     DEFAULT_RALLY_PARAMS,
@@ -29,8 +30,11 @@ def group_rallies(
     net_geometry: NetGeometry | None = None,
     params: RallyParams = DEFAULT_RALLY_PARAMS,
     duration_seconds: float | None = None,
+    pose: PoseSignals | None = None,
 ) -> tuple[RallySummary, ...]:
     """Group a trajectory into rallies.
+
+    `pose` is required exactly when `params` was fitted with pose features.
 
     With a calibration and a resolved net line this segments on where the ball actually is:
     a rally is a stretch where the ball keeps crossing the net, which is what separates play
@@ -44,8 +48,10 @@ def group_rallies(
         raise ValueError("maximum_gap_seconds must be finite and non-negative")
     if calibration is None or net_geometry is None:
         return _group_by_bounce_gap(bounce_frames, points, maximum_gap_seconds)
+    if params.uses_pose and pose is None:
+        raise ValueError("these rally parameters need player pose")
     rallies = _group_by_features(
-        bounce_frames, points, calibration, net_geometry, params, duration_seconds)
+        bounce_frames, points, calibration, net_geometry, params, duration_seconds, pose)
     if not rallies and bounce_frames:
         # The segmenter found nothing where the bounce detector did see something. That means
         # its inputs are wrong -- a mis-resolved net axis, a bad calibration, a trajectory too
@@ -62,10 +68,12 @@ def _group_by_features(
     net_geometry: NetGeometry,
     params: RallyParams,
     duration_seconds: float | None,
+    pose: PoseSignals | None = None,
 ) -> tuple[RallySummary, ...]:
     if not points:
         return ()
-    features = rally_features(points, bounce_frames, calibration, net_geometry)
+    features = rally_features(points, bounce_frames, calibration, net_geometry,
+                              pose if params.uses_pose else None)
     intervals = segment(features, params, duration_seconds)
     if not intervals:
         return ()

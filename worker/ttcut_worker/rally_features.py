@@ -18,6 +18,7 @@ import numpy as np
 
 from .blurball_bounce import TABLE_LENGTH_MARGIN_CM, TABLE_WIDTH_MARGIN_CM
 from .calibration import TABLE_LENGTH_CM, TABLE_WIDTH_CM, TableCalibration
+from .pose import POSE_FEATURE_NAMES, PoseSignals, pose_feature_matrix
 from .table_geometry import NetGeometry
 from .types import TrajectoryPoint
 
@@ -41,6 +42,8 @@ WINDOW_SECONDS = {
 }
 FEATURE_NAMES = ("side_balance", "cross_rate", "visible_frac",
                  "log_speed", "bounce_rate", "over_table_frac")
+# Ball features followed by player-pose features, for when pose is available.
+POSE_AUGMENTED_FEATURE_NAMES = FEATURE_NAMES + POSE_FEATURE_NAMES
 MAX_CROSS_RATE = 6.0
 MAX_BOUNCE_RATE = 4.0
 # A window needs at least this many detections before its ball-position features mean anything.
@@ -50,11 +53,18 @@ MIN_VISIBLE_SAMPLES = 3
 @dataclass(frozen=True)
 class RallyFeatures:
     time: np.ndarray
-    matrix: np.ndarray          # (frames, len(FEATURE_NAMES)), column order = FEATURE_NAMES
+    matrix: np.ndarray          # (frames, len(names)), column order = names
     analysis_fps: float
+    names: tuple[str, ...] = FEATURE_NAMES
 
     def column(self, name: str) -> np.ndarray:
-        return self.matrix[:, FEATURE_NAMES.index(name)]
+        return self.matrix[:, self.names.index(name)]
+
+    def columns(self, names: Sequence[str]) -> np.ndarray:
+        missing = [name for name in names if name not in self.names]
+        if missing:
+            raise ValueError(f"rally features lack {', '.join(missing)}")
+        return self.matrix[:, [self.names.index(name) for name in names]]
 
 
 def _window_sums(values: np.ndarray, half: int) -> tuple[np.ndarray, np.ndarray]:
@@ -93,13 +103,15 @@ def _crossings(side: np.ndarray, usable: np.ndarray, frame: np.ndarray,
 
 
 def rally_features(points: Sequence[TrajectoryPoint], bounce_frames: Sequence[int],
-                   calibration: TableCalibration, net_geometry: NetGeometry) -> RallyFeatures:
+                   calibration: TableCalibration, net_geometry: NetGeometry,
+                   pose: PoseSignals | None = None) -> RallyFeatures:
     count = len(points)
     time = np.array([point.time for point in points], dtype=np.float64)
     frame = np.array([point.frame for point in points], dtype=np.int64)
     visible = np.array([point.visibility for point in points], dtype=bool)
+    names = POSE_AUGMENTED_FEATURE_NAMES if pose is not None else FEATURE_NAMES
     if count == 0:
-        return RallyFeatures(time, np.zeros((0, len(FEATURE_NAMES))), 30.0)
+        return RallyFeatures(time, np.zeros((0, len(names))), 30.0, names)
 
     intervals = np.diff(time)
     positive = intervals[intervals > 0]
@@ -184,6 +196,8 @@ def rally_features(points: Sequence[TrajectoryPoint], bounce_frames: Sequence[in
         side_balance, cross_rate, visible_frac,
         log_speed_feature, bounce_rate, over_table_frac,
     ], axis=1)
+    if pose is not None:
+        matrix = np.hstack([matrix, pose_feature_matrix(pose, time)])
     if not np.isfinite(matrix).all():
         raise ValueError("rally features produced a non-finite value")
-    return RallyFeatures(time=time, matrix=matrix, analysis_fps=analysis_fps)
+    return RallyFeatures(time=time, matrix=matrix, analysis_fps=analysis_fps, names=names)

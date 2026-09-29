@@ -66,6 +66,7 @@ function workerEnvironment(
     PYTHONUTF8: '1',
     ...(includeBlurball ? { TTCUT_BLURBALL_WEIGHTS: components.blurballWeights } : {}),
     TTCUT_TABLE_ANALYZE_WEIGHTS: components.tableAnalyzeWeights,
+    TTCUT_POSE_EXTRACTOR: components.poseExtractor,
   };
 }
 

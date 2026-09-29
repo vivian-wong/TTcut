@@ -1,7 +1,8 @@
 const MANUAL_ANALYSIS_RANGES: Record<string, readonly [number, number]> = {
   probe: [0, 3],
   load_model: [3, 10],
-  analysis: [10, 96],
+  analysis: [10, 84],
+  pose_analysis: [84, 96],
   postprocess: [96, 100],
 };
 
@@ -20,7 +21,8 @@ const AUTOMATIC_ANALYSIS_RANGES: Record<string, readonly [number, number]> = {
   table_model: [2, 3],
   table_inference: [3, 5],
   load_model: [5, 5],
-  analysis: [5, 100],
+  analysis: [5, 88],
+  pose_analysis: [88, 100],
   postprocess: [100, 100],
 };
 
@@ -39,7 +41,8 @@ const AUTOMATIC_TWO_STAGE_ANALYSIS_RANGES: Record<string, readonly [number, numb
 const NORMALIZED_MANUAL_ANALYSIS_RANGES: Record<string, readonly [number, number]> = {
   probe: [25, 25],
   load_model: [25, 25],
-  analysis: [25, 96],
+  analysis: [25, 86],
+  pose_analysis: [86, 96],
   candidate_analysis: [25, 70],
   interval_union: [70, 71],
   refinement_analysis: [71, 96],
@@ -52,7 +55,8 @@ const NORMALIZED_AUTOMATIC_ANALYSIS_RANGES: Record<string, readonly [number, num
   table_inference: [3, 5],
   probe: [30, 30],
   load_model: [30, 30],
-  analysis: [30, 100],
+  analysis: [30, 90],
+  pose_analysis: [90, 100],
   candidate_analysis: [30, 78],
   interval_union: [78, 79],
   refinement_analysis: [79, 100],

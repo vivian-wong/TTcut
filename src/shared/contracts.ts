@@ -304,6 +304,8 @@ export const analysisResultSchema = z.object({
         min_gap_seconds: finiteNumber.nonnegative(),
         lead_in_seconds: finiteNumber.nonnegative(),
         lead_out_seconds: finiteNumber.nonnegative(),
+        // Whether player pose fed the segmenter. Absent on analyses from before it existed.
+        player_pose: z.boolean().optional(),
       }).strict().optional(),
     }).strict().optional(),
   }).strict().optional(),
@@ -321,7 +323,7 @@ const workerBase = z.object({
 export const workerEventSchema = z.discriminatedUnion('type', [
   workerBase.extend({
     type: z.literal('progress'),
-    stage: z.enum(['probe', 'table_sampling', 'table_model', 'table_inference', 'load_model', 'analysis', 'candidate_analysis', 'interval_union', 'refinement_analysis', 'postprocess']),
+    stage: z.enum(['probe', 'table_sampling', 'table_model', 'table_inference', 'load_model', 'analysis', 'candidate_analysis', 'interval_union', 'refinement_analysis', 'pose_analysis', 'postprocess']),
     current: z.number().int().nonnegative(),
     total: z.number().int().nonnegative(),
     percent: finiteNumber.min(0).max(100),

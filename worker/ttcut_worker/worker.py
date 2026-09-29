@@ -11,10 +11,11 @@ from .blurball_models import load_blurball
 from .blurball_predictor import BlurBallPredictor
 from .analysis_intervals import REFINEMENT_EXPANSION_SECONDS, expanded_union_intervals
 from .calibration import TableCalibration
+from .pose import PoseUnavailable, extract_pose_signals
 from .errors import InvalidRequestError, ModelResourceError, TableModelResourceError, WorkerError
 from .roi import AnalysisRoiConfig, build_analysis_roi
 from .rallies import group_rallies
-from .rally_params import DEFAULT_RALLY_PARAMS, RECALL_BIASED_RALLY_PARAMS
+from .rally_params import DEFAULT_RALLY_PARAMS, POSE_RALLY_PARAMS, RECALL_BIASED_RALLY_PARAMS
 from .table_geometry import resolve_net_geometry
 from .request import analysis_config, validate_request
 from .table_analyze import analyze_table
@@ -157,13 +158,28 @@ def analyze(request: dict) -> dict:
         else:
             points, info, stats = [], stage1_info, stage1_stats
 
+    duration = float(info.duration or 0.0)
+    pose = None
+    pose_extractor = os.environ.get("TTCUT_POSE_EXTRACTOR", "").strip()
+    # Pose parameters were fitted on a whole-video trajectory; two-stage analysis only has the
+    # ball inside candidate windows, so it keeps the ball-only segmenter.
+    if pose_extractor and net_geometry is not None and config["mode"] == "full":
+        try:
+            pose = extract_pose_signals(
+                pose_extractor, request["video_path"], calibration, net_geometry,
+                duration, progress("pose_analysis"))
+        except PoseUnavailable as error:
+            # Pose only adds recall; without it the ball-only segmenter still runs.
+            sys.stderr.write(f"pose unavailable, segmenting on the ball alone: {error}\n")
+        emit({"type": "progress", "task_id": task_id, "stage": "pose_analysis", "current": 1, "total": 1, "percent": 100.0})
+    rally_params = POSE_RALLY_PARAMS if pose is not None else DEFAULT_RALLY_PARAMS
+
     emit({"type": "progress", "task_id": task_id, "stage": "postprocess", "current": 0, "total": 1, "percent": 0.0})
     bounce_frames = detect_blurball_bounce_frames(points, calibration)
-    duration = float(info.duration or 0.0)
     rallies = group_rallies(
         bounce_frames, points,
         calibration=calibration, net_geometry=net_geometry,
-        params=DEFAULT_RALLY_PARAMS, duration_seconds=duration,
+        params=rally_params, duration_seconds=duration, pose=pose,
     )
     points_by_frame = {point.frame: point for point in points}
     bounce_times = sorted({
@@ -242,10 +258,11 @@ def analyze(request: dict) -> dict:
                     "version": 2,
                     "net_axis": net_geometry.axis,
                     "net_geometry_source": net_geometry.source,
-                    "min_play_seconds": DEFAULT_RALLY_PARAMS.min_play_seconds,
-                    "min_gap_seconds": DEFAULT_RALLY_PARAMS.min_gap_seconds,
-                    "lead_in_seconds": DEFAULT_RALLY_PARAMS.lead_in_seconds,
-                    "lead_out_seconds": DEFAULT_RALLY_PARAMS.lead_out_seconds,
+                    "min_play_seconds": rally_params.min_play_seconds,
+                    "min_gap_seconds": rally_params.min_gap_seconds,
+                    "lead_in_seconds": rally_params.lead_in_seconds,
+                    "lead_out_seconds": rally_params.lead_out_seconds,
+                    "player_pose": pose is not None,
                 }} if net_geometry is not None else {}),
             },
         },

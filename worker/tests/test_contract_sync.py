@@ -59,7 +59,7 @@ def test_segmentation_provenance_fields_exist_in_the_contract():
     source = CONTRACTS.read_text(encoding="utf-8")
     assert "segmentation: z.object({" in source
     for field in ("net_axis", "net_geometry_source", "min_play_seconds",
-                  "min_gap_seconds", "lead_in_seconds", "lead_out_seconds"):
+                  "min_gap_seconds", "lead_in_seconds", "lead_out_seconds", "player_pose"):
         assert f"{field}:" in source, f"{field} missing from {CONTRACTS.name}"
 
 

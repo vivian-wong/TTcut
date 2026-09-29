@@ -43,3 +43,10 @@ artifacts/rally-fit/
 # Generated review and render outputs
 artifacts/match/
 artifacts/rally-review/
+artifacts/pose/
+artifacts/bin/
+artifacts/match2/
+artifacts/match3/
+artifacts/rule/
+artifacts/scale1.25/
+artifacts/scale2.5/

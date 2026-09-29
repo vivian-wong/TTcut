@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from .rally_features import FEATURE_NAMES
+from .rally_features import FEATURE_NAMES, POSE_AUGMENTED_FEATURE_NAMES
 
 # The ground truth's smallest gap between two rallies is 0.48s, so anything at or above that
 # would silently fuse a real pair. The fitter's search is capped here.
@@ -27,7 +27,7 @@ LEGACY_RALLY_MAX_GAP_SECONDS = 3.0
 
 @dataclass(frozen=True)
 class RallyParams:
-    """Weights are in FEATURE_NAMES order, over standardised features."""
+    """Weights are in `feature_names` order, over standardised features."""
     feature_mean: tuple[float, ...]
     feature_scale: tuple[float, ...]
     weights: tuple[float, ...]
@@ -38,11 +38,16 @@ class RallyParams:
     min_gap_seconds: float
     lead_in_seconds: float
     lead_out_seconds: float
+    feature_names: tuple[str, ...] = FEATURE_NAMES
+
+    @property
+    def uses_pose(self) -> bool:
+        return self.feature_names != FEATURE_NAMES
 
     def __post_init__(self) -> None:
         for name in ("feature_mean", "feature_scale", "weights"):
-            if len(getattr(self, name)) != len(FEATURE_NAMES):
-                raise ValueError(f"{name} must have {len(FEATURE_NAMES)} entries")
+            if len(getattr(self, name)) != len(self.feature_names):
+                raise ValueError(f"{name} must have {len(self.feature_names)} entries")
         if self.min_gap_seconds > MAX_MIN_GAP_SECONDS:
             raise ValueError(
                 f"min_gap_seconds {self.min_gap_seconds} would fuse rallies that the ground "
@@ -72,6 +77,37 @@ DEFAULT_RALLY_PARAMS = RallyParams(
     # to change whose editorial taste the output matches.
     lead_in_seconds=1.80,
     lead_out_seconds=1.55,
+)
+
+# The same segmenter with five player-pose features (ttcut_worker.pose), used whenever pose
+# extraction succeeds. Fitted by scripts/rally_fit.py on 2026-09-28, same video and ground
+# truth, pose fixture IMG_4833.pose.npz, --recall-bias 1.0.
+#   held-out (5-fold, stitched): 0 of 107 rallies missed, 8 junk clips, 8 split, 1 merged
+#   ball-only above, same folds:   3 of 107 missed,      6 junk clips, 7 split, 1 merged
+#   5-fold held-out frame IoU: mean 0.8266 (ball-only 0.8183); whole-video 0.8284 (0.8292)
+# The three rallies ball-only misses are ones the ball detector barely sees: gt008, where the
+# near player hides the ball; gt097, a serve tossed and never struck, which puts no ball on
+# the table at all; and gt093. Players moving is visible in all three.
+# The recall bias is added to the intercept after fitting. Without it the fit takes pose as
+# licence to be stricter -- 1 junk clip, but 5 missed -- which is the wrong trade: a junk clip
+# is deleted in a second, a missing rally is silently gone.
+POSE_RALLY_PARAMS = RallyParams(
+    feature_mean=(0.190398, 0.435804, 0.318039, 2.716933, 0.356121, 0.187364,
+                  0.721302, 1.211804, 0.394428, -0.414586, 0.853067),
+    feature_scale=(0.29729, 0.693242, 0.275778, 2.965899, 0.577626, 0.261953,
+                   0.416343, 0.427757, 0.261796, 0.284261, 0.313042),
+    # POSE_AUGMENTED_FEATURE_NAMES order: the six ball features, then both_wrist_speed,
+    # max_wrist_speed, both_body_speed, max_arm_raise, both_present
+    weights=(0.470004, 0.487042, -0.004868, 0.057546, 1.636142, 0.40563,
+             0.102942, 0.916938, 0.686852, 0.973264, 0.355084),
+    intercept=-1.073039,
+    enter_penalty=0.0,
+    exit_penalty=32.0,
+    min_play_seconds=1.00,
+    min_gap_seconds=0.10,
+    lead_in_seconds=1.80,
+    lead_out_seconds=1.35,
+    feature_names=POSE_AUGMENTED_FEATURE_NAMES,
 )
 
 # Stage 1 of two-stage analysis only produces intervals for stage 2 to refine, so it must not

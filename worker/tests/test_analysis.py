@@ -316,6 +316,7 @@ def test_worker_records_how_the_rallies_were_segmented(monkeypatch):
             )
 
     monkeypatch.setenv("TTCUT_BLURBALL_WEIGHTS", "blurball.pt")
+    monkeypatch.delenv("TTCUT_POSE_EXTRACTOR", raising=False)
     monkeypatch.setattr("ttcut_worker.worker.load_blurball",
                         lambda path, device: SimpleNamespace(component_version="1.0.0"))
     monkeypatch.setattr("ttcut_worker.worker.BlurBallPredictor", FakeBlurBallPredictor)
@@ -324,6 +325,7 @@ def test_worker_records_how_the_rallies_were_segmented(monkeypatch):
 
     result = analyze(valid_request())
     segmentation = result["model_provenance"]["analysis"]["segmentation"]
+    assert segmentation["player_pose"] is False
     assert segmentation["version"] == 2
     assert segmentation["net_axis"] in ("length", "width")
     assert segmentation["net_geometry_source"] in ("keypoints", "aspect")
@@ -333,4 +335,66 @@ def test_worker_records_how_the_rallies_were_segmented(monkeypatch):
     assert set(segmentation) == {
         "version", "net_axis", "net_geometry_source",
         "min_play_seconds", "min_gap_seconds", "lead_in_seconds", "lead_out_seconds",
+        "player_pose",
     }
+
+
+def _fake_full_analysis(monkeypatch):
+    class FakeBlurBallPredictor:
+        def __init__(self, loaded, confidence_threshold=0.5):
+            self.confidence_threshold = confidence_threshold
+
+        def predict(self, video_path, progress_callback=None, analysis_roi=None, frame_stride=1):
+            points = [point(index, index * 0.5) for index in range(4)]
+            return points, VideoInfo(Path(video_path), 1280, 720, 30.0, 4, 4, 10.0), SimpleNamespace(
+                model_width=512, model_height=288, confidence_threshold=self.confidence_threshold,
+                step=3, maximum_displacement_pixels=100.0,
+            )
+
+    monkeypatch.setenv("TTCUT_BLURBALL_WEIGHTS", "blurball.pt")
+    monkeypatch.setenv("TTCUT_POSE_EXTRACTOR", "/bin/extract_pose")
+    monkeypatch.setattr("ttcut_worker.worker.load_blurball",
+                        lambda path, device: SimpleNamespace(component_version="1.0.0"))
+    monkeypatch.setattr("ttcut_worker.worker.BlurBallPredictor", FakeBlurBallPredictor)
+    monkeypatch.setattr("ttcut_worker.worker.detect_blurball_bounce_frames",
+                        lambda points, calibration: [0, 3])
+
+
+def test_worker_segments_with_player_pose_when_the_extractor_works(monkeypatch):
+    import numpy as np
+
+    from ttcut_worker.pose import PoseSignals
+    from ttcut_worker.rally_params import POSE_RALLY_PARAMS
+
+    _fake_full_analysis(monkeypatch)
+    used = {}
+
+    def fake_extract(executable, video_path, calibration, net_geometry, duration, progress):
+        used["executable"] = executable
+        times = np.arange(0.0, 2.0, 0.1)
+        busy = np.full((len(times), 2), 3.0)
+        return PoseSignals(times, busy, busy, busy * 0, np.ones((len(times), 2)))
+
+    monkeypatch.setattr("ttcut_worker.worker.extract_pose_signals", fake_extract)
+    result = analyze(valid_request())
+    segmentation = result["model_provenance"]["analysis"]["segmentation"]
+    assert used["executable"] == "/bin/extract_pose"
+    assert segmentation["player_pose"] is True
+    assert segmentation["lead_out_seconds"] == POSE_RALLY_PARAMS.lead_out_seconds
+
+
+def test_worker_falls_back_to_the_ball_alone_when_pose_fails(monkeypatch, capsys):
+    from ttcut_worker.pose import PoseUnavailable
+    from ttcut_worker.rally_params import DEFAULT_RALLY_PARAMS
+
+    _fake_full_analysis(monkeypatch)
+
+    def failing_extract(*args, **kwargs):
+        raise PoseUnavailable("pose extractor not found")
+
+    monkeypatch.setattr("ttcut_worker.worker.extract_pose_signals", failing_extract)
+    result = analyze(valid_request())
+    segmentation = result["model_provenance"]["analysis"]["segmentation"]
+    assert segmentation["player_pose"] is False
+    assert segmentation["lead_out_seconds"] == DEFAULT_RALLY_PARAMS.lead_out_seconds
+    assert "pose unavailable" in capsys.readouterr().err

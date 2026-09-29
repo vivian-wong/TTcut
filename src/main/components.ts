@@ -174,6 +174,8 @@ export type ComponentPaths = {
   worker: string;
   blurballWeights: string;
   tableAnalyzeWeights: string;
+  // Optional: when missing, rally segmentation falls back to the ball alone.
+  poseExtractor: string;
   ffmpeg: string | null;
   ffprobe: string | null;
   mediaEncoder: MediaEncoder | 'unavailable';
@@ -368,6 +370,8 @@ export async function resolveComponents(device: RequestedDevice = 'auto'): Promi
     worker: resource('worker'),
     blurballWeights: process.env.TTCUT_BLURBALL_WEIGHTS || resource('resources', 'models', 'blurball_best.pt'),
     tableAnalyzeWeights: process.env.TTCUT_TABLE_ANALYZE_WEIGHTS || resource('resources', 'models', 'table_analyze.pt'),
+    poseExtractor: process.env.TTCUT_POSE_EXTRACTOR
+      || (app.isPackaged ? resource('pose', 'extract_pose') : resource('.runtime', 'pose', 'extract_pose')),
     ffmpeg: media?.ffmpeg ?? null,
     ffprobe: media?.ffprobe ?? null,
     mediaEncoder: media && media.encoder !== 'auto' ? media.encoder : 'unavailable',

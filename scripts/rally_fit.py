@@ -5,6 +5,9 @@
         --cache artifacts/rally-cache/IMG_4833-<key>.meta.json \
         --gt IMG_4833_rallies_betterplay.json
 
+Add ``--pose worker/tests/fixtures/rally/IMG_4833.pose.npz --recall-bias 1.0`` to fit the
+pose-augmented parameters (see scripts/pose_signals.py).
+
 Folds are contiguous blocks of the video, not shuffled rallies: only contiguous blocks keep
 genuine idle->play transitions in the held-out data, and the features use centred windows, so
 a shuffled split would leak across every boundary.  A guard band at each fold edge is excluded
@@ -28,8 +31,9 @@ sys.path.insert(0, str(PROJECT_ROOT / "worker"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from rally_cache import load_points  # noqa: E402
-from rally_eval import io  # noqa: E402
+from rally_eval import io, metrics  # noqa: E402
 from ttcut_worker.calibration import TableCalibration  # noqa: E402
+from ttcut_worker.pose import PoseSignals  # noqa: E402
 from ttcut_worker.rally_features import FEATURE_NAMES, rally_features  # noqa: E402
 from ttcut_worker.rally_params import MAX_MIN_GAP_SECONDS, RallyParams  # noqa: E402
 from ttcut_worker.rally_segmenter import _runs, logits, pad, repair, viterbi  # noqa: E402
@@ -142,7 +146,8 @@ def decode(logit: np.ndarray, params: RallyParams, times: np.ndarray, fps: float
 
 
 def fit_fold(matrix: np.ndarray, times: np.ndarray, gt_intervals, train: np.ndarray,
-             fps: float, duration: float, quiet: bool, rounds: int = 2) -> RallyParams:
+             fps: float, duration: float, quiet: bool, rounds: int = 2,
+             feature_names: tuple[str, ...] = FEATURE_NAMES) -> RallyParams:
     truth = mask_from_intervals(times, gt_intervals)
     lead_in, lead_out = SEED_LEAD_IN, SEED_LEAD_OUT
     params = None
@@ -171,6 +176,7 @@ def fit_fold(matrix: np.ndarray, times: np.ndarray, gt_intervals, train: np.ndar
             enter_penalty=4.0, exit_penalty=4.0,
             min_play_seconds=1.5, min_gap_seconds=MAX_MIN_GAP_SECONDS,
             lead_in_seconds=lead_in, lead_out_seconds=lead_out,
+            feature_names=feature_names,
         )
         logit = logits_from(standardised, params)
 
@@ -233,6 +239,9 @@ def main() -> int:
     parser.add_argument("--guard-seconds", type=float, default=5.0)
     parser.add_argument("--rounds", type=int, default=1,
                         help="label-erosion refit rounds; a second round measurably hurt held-out")
+    parser.add_argument("--pose", type=Path, help="pose signals .npz from pose_signals.py")
+    parser.add_argument("--recall-bias", type=float, default=0.0,
+                        help="added to the fitted intercept; trades junk clips for recall")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
 
@@ -244,8 +253,11 @@ def main() -> int:
         calibration_meta["video_width"], calibration_meta["video_height"],
         calibration_meta["points"])
     geometry = resolve_net_geometry(calibration)
-    features = rally_features(points, meta["bounce_frames"], calibration, geometry)
+    pose = PoseSignals.load(args.pose) if args.pose else None
+    features = rally_features(points, meta["bounce_frames"], calibration, geometry, pose)
     times, matrix, fps = features.time, features.matrix, features.analysis_fps
+    names = features.names
+    bias = args.recall_bias
 
     gt_intervals, gt_meta = io.load_intervals(args.gt)
     duration = float(gt_meta.get("source_duration_seconds") or times[-1])
@@ -256,6 +268,7 @@ def main() -> int:
 
     edges = np.linspace(0.0, duration, args.folds + 1)
     per_fold = []
+    held_out_prediction = np.zeros(len(times), dtype=bool)
     for index in range(args.folds):
         low, high = edges[index], edges[index + 1]
         held_out = (times >= low + args.guard_seconds) & (times < high - args.guard_seconds)
@@ -263,9 +276,11 @@ def main() -> int:
         print(f"  fold {index + 1}  hold out {low:.0f}-{high:.0f}s "
               f"({held_out.sum()} frames, train {train.sum()})")
         params = fit_fold(matrix, times, gt_intervals, train, fps, duration, quiet=False,
-                          rounds=args.rounds)
+                          rounds=args.rounds, feature_names=names)
         standardised = (matrix - np.asarray(params.feature_mean)) / np.asarray(params.feature_scale)
-        predicted = decode(logits_from(standardised, params), params, times, fps, duration)
+        predicted = decode(logits_from(standardised, params) + bias, params, times, fps, duration)
+        in_fold = (times >= low) & (times < high)
+        held_out_prediction[in_fold] = predicted[in_fold]
         score = iou(predicted, truth, held_out)
         per_fold.append(score)
         print(f"    held-out IoU {score:.4f}\n")
@@ -273,11 +288,19 @@ def main() -> int:
     spread = max(per_fold) - min(per_fold)
     print(f"folds  mean {np.mean(per_fold):.4f}  min {min(per_fold):.4f}  "
           f"max {max(per_fold):.4f}  spread {spread:.4f}")
+    # Every rally scored by a model that never saw it: the honest count of what gets missed.
+    stitched = [(float(times[a]), float(times[b - 1]) + 1.0 / fps)
+                for a, b in _runs(held_out_prediction)]
+    shape = metrics.structure(stitched, gt_intervals)
+    print(f"held-out rallies: {len(stitched)} clips, {shape['misses']} of "
+          f"{len(gt_intervals)} missed, {shape['false_positives']} junk, "
+          f"{shape['splits']} split, {shape['merges']} merged")
 
     print("\nrefitting on the whole video for the committed defaults ...")
     everything = np.ones(len(times), dtype=bool)
     final = fit_fold(matrix, times, gt_intervals, everything, fps, duration, quiet=False,
-                     rounds=args.rounds)
+                     rounds=args.rounds, feature_names=names)
+    final = replace(final, intercept=final.intercept + bias)
     standardised = (matrix - np.asarray(final.feature_mean)) / np.asarray(final.feature_scale)
     whole = iou(decode(logits_from(standardised, final), final, times, fps, duration),
                 truth, everything)
@@ -293,9 +316,11 @@ def main() -> int:
     print(f"    min_gap_seconds={final.min_gap_seconds:.2f},")
     print(f"    lead_in_seconds={final.lead_in_seconds:.2f},")
     print(f"    lead_out_seconds={final.lead_out_seconds:.2f},")
+    if names != FEATURE_NAMES:
+        print("    feature_names=POSE_AUGMENTED_FEATURE_NAMES,")
     print(")")
     print("\nfeature weights:")
-    for name, weight in sorted(zip(FEATURE_NAMES, final.weights), key=lambda p: -abs(p[1])):
+    for name, weight in sorted(zip(names, final.weights), key=lambda p: -abs(p[1])):
         print(f"  {name:<18} {weight:+.3f}")
 
     if args.out:
@@ -303,6 +328,7 @@ def main() -> int:
         args.out.write_text(json.dumps({
             "gt": str(args.gt), "cache": str(args.cache),
             "fold_iou": per_fold, "fold_mean": float(np.mean(per_fold)), "spread": spread,
+            "held_out_structure": shape, "recall_bias": bias,
             "whole_video_iou": whole,
             "params": {k: list(v) if isinstance(v, tuple) else v
                        for k, v in final.__dict__.items()},
