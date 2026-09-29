@@ -546,16 +546,21 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+// An Intel FFmpeg under Rosetta can take ~20 s just to list its encoders the first time,
+// longer while an analysis is saturating the machine; 10 s killed it with SIGTERM and failed
+// the export.
+const MEDIA_PROBE_TIMEOUT_MS = 60_000;
+
 export async function validateMediaComponent(
   ffmpeg: string,
   ffprobe: string,
   encoder: MediaEncoder | 'auto' = 'libopenh264',
 ): Promise<{ version: string; encoder: MediaEncoder; supportsStripFps: boolean }> {
   const [version, probeVersion, build, encoders] = await Promise.all([
-    runProcess(ffmpeg, ['-version'], { timeoutMs: 10_000 }),
-    runProcess(ffprobe, ['-version'], { timeoutMs: 10_000 }),
-    runProcess(ffmpeg, ['-buildconf'], { timeoutMs: 10_000 }),
-    runProcess(ffmpeg, ['-hide_banner', '-encoders'], { timeoutMs: 10_000 }),
+    runProcess(ffmpeg, ['-version'], { timeoutMs: MEDIA_PROBE_TIMEOUT_MS }),
+    runProcess(ffprobe, ['-version'], { timeoutMs: MEDIA_PROBE_TIMEOUT_MS }),
+    runProcess(ffmpeg, ['-buildconf'], { timeoutMs: MEDIA_PROBE_TIMEOUT_MS }),
+    runProcess(ffmpeg, ['-hide_banner', '-encoders'], { timeoutMs: MEDIA_PROBE_TIMEOUT_MS }),
   ]);
   const firstLine = version.stdout.split(/\r?\n/)[0] ?? '';
   const probeFirstLine = probeVersion.stdout.split(/\r?\n/)[0] ?? '';
@@ -569,7 +574,7 @@ export async function validateMediaComponent(
       throw new Error('MEDIA_RUNTIME_ENCODER_MISSING:h264');
     }
     if (!/\baac\b/.test(encoders.stdout)) throw new Error('MEDIA_RUNTIME_ENCODER_MISSING:aac');
-    const setptsHelp = await runProcess(ffmpeg, ['-hide_banner', '-h', 'filter=setpts'], { timeoutMs: 10_000 })
+    const setptsHelp = await runProcess(ffmpeg, ['-hide_banner', '-h', 'filter=setpts'], { timeoutMs: MEDIA_PROBE_TIMEOUT_MS })
       .catch(() => null);
     return {
       version: firstLine.replace(/^ffmpeg version\s+/, ''),
@@ -589,7 +594,7 @@ export async function validateMediaComponent(
   for (const requiredEncoder of asset.required_encoders) {
     if (!new RegExp(`\\b${escapeRegExp(requiredEncoder)}\\b`).test(encoders.stdout)) throw new Error(`MEDIA_RUNTIME_ENCODER_MISSING:${requiredEncoder}`);
   }
-  const setptsHelp = await runProcess(ffmpeg, ['-hide_banner', '-h', 'filter=setpts'], { timeoutMs: 10_000 })
+  const setptsHelp = await runProcess(ffmpeg, ['-hide_banner', '-h', 'filter=setpts'], { timeoutMs: MEDIA_PROBE_TIMEOUT_MS })
     .catch(() => null);
   return {
     version: firstLine.replace(/^ffmpeg version\s+/, ''),
