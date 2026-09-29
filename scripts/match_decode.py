@@ -56,6 +56,10 @@ def game_layout(games) -> list[tuple[int, int, bool]]:
     return layout
 
 
+def game_over(a: int, b: int) -> bool:
+    return max(a, b) >= 11 and abs(a - b) >= 2
+
+
 def server_slot(k: int, deuce: bool) -> int:
     """Which of a game's two servers serves point k. 0 = whoever served first that game."""
     return (k - 10) % 2 if (deuce and k >= 20) else (k // 2) % 2
@@ -129,6 +133,10 @@ def decode(clips, games, hypothesis: Hypothesis):
                     if (a_after, b_after) != (x, y):
                         continue
                     a_next = 0
+                elif game_over(a_after, b_after):
+                    # the recorded final score alone does not stop a path winning the game
+                    # early and playing on -- 14-5 on the way to 17-15
+                    continue
                 else:
                     a_next = a_after
                 relax((index + 1, lets, a_next),
