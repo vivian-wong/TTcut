@@ -120,7 +120,8 @@ def segment(features: RallyFeatures, params: RallyParams,
             duration_seconds: float | None = None) -> list[Interval]:
     if features.matrix.shape[0] == 0:
         return []
-    states = viterbi(logits(features, params), params.enter_penalty, params.exit_penalty)
+    odds = logits(features, params)
+    states = viterbi(odds, params.enter_penalty, params.exit_penalty)
     states = repair(states, features.analysis_fps,
                     params.min_play_seconds, params.min_gap_seconds)
     sample_seconds = 1.0 / features.analysis_fps
@@ -128,4 +129,38 @@ def segment(features: RallyFeatures, params: RallyParams,
         (float(features.time[start]), float(features.time[end - 1]) + sample_seconds)
         for start, end in _runs(states)
     ]
-    return pad(intervals, params.lead_in_seconds, params.lead_out_seconds, duration_seconds)
+    if params.recovery_exit_penalty is not None:
+        recovery = repair(viterbi(odds, params.enter_penalty, params.recovery_exit_penalty),
+                          features.analysis_fps, params.recovery_min_play_seconds,
+                          params.min_gap_seconds)
+        additions = []
+        for start, end in _runs(recovery):
+            candidate = (float(features.time[start]),
+                         float(features.time[end - 1]) + sample_seconds)
+            # The sensitive pass may split long play during a brief ball dropout.
+            # Only add disjoint discoveries; keep the main pass's complete rallies.
+            if not any(min(candidate[1], b) > max(candidate[0], a) for a, b in intervals):
+                additions.append(candidate)
+        intervals = sorted(intervals + additions)
+    padded = pad(intervals, params.lead_in_seconds, params.lead_out_seconds, duration_seconds)
+    if params.clip_filter is None:
+        return padded
+    model = params.clip_filter
+    matrix = clip_features(features, intervals, params.feature_names)
+    scores = ((matrix - np.asarray(model.feature_mean)) / np.asarray(model.feature_scale)
+              @ np.asarray(model.weights) + model.intercept)
+    # Preserve the candidate boundaries, including gaps allocated before rejection.
+    return [clip for clip, score in zip(padded, scores) if score >= model.threshold]
+
+
+def clip_features(features: RallyFeatures, intervals: list[Interval],
+                  names: tuple[str, ...]) -> np.ndarray:
+    """Summarise only detected play; editorial padding must not dilute the evidence."""
+    matrix = features.columns(names)
+    rows = []
+    for start, end in intervals:
+        low, high = np.searchsorted(features.time, (start, end), side="left")
+        if high <= low:
+            raise ValueError("clip has no analysed frames")
+        rows.append([np.log1p(end - start), *matrix[low:high].mean(axis=0)])
+    return np.asarray(rows, dtype=np.float64).reshape(-1, len(names) + 1)

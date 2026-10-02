@@ -308,7 +308,7 @@ export const analysisResultSchema = z.object({
       // How the rally list was segmented. Absent on analyses produced before the
       // feature-based segmenter, and absent when it fell back to bounce-gap grouping.
       segmentation: z.object({
-        version: z.literal(2),
+        version: z.union([z.literal(2), z.literal(3)]),
         net_axis: z.enum(['length', 'width']),
         net_geometry_source: z.enum(['keypoints', 'aspect']),
         min_play_seconds: finiteNumber.nonnegative(),

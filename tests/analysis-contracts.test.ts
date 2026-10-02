@@ -62,7 +62,7 @@ describe('BlurBall analysis request contracts', () => {
     })).toThrow();
   });
 
-  it('parses v2 model provenance while keeping the result envelope compatible', () => {
+  it.each([2, 3])('parses segmentation v%s while keeping the result envelope compatible', (version) => {
     const result = analysisResultSchema.parse({
       schema_version: 1,
       video: {
@@ -82,9 +82,15 @@ describe('BlurBall analysis request contracts', () => {
             { name: 'candidate', confidence_threshold: 0.3, window_size: 3, window_stride: 3, retained_output: 'all_window_frames' },
             { name: 'refinement', confidence_threshold: 0.7, window_size: 3, window_stride: 1, retained_output: 'center_frame' },
           ],
+          segmentation: {
+            version, net_axis: 'length', net_geometry_source: 'aspect',
+            min_play_seconds: 0.5, min_gap_seconds: 0.1,
+            lead_in_seconds: 2, lead_out_seconds: 1.5, player_pose: true,
+          },
         },
       },
     });
     expect(result.model_provenance?.analysis?.mode).toBe('two_stage');
+    expect(result.model_provenance?.analysis?.segmentation?.version).toBe(version);
   });
 });

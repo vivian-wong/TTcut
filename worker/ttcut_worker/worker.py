@@ -264,7 +264,7 @@ def analyze(request: dict) -> dict:
                 # group_rallies falls back to bounce-gap grouping -- so its absence records
                 # that the older algorithm produced these rallies.
                 **({"segmentation": {
-                    "version": 2,
+                    "version": 3 if rally_params.clip_filter is not None else 2,
                     "net_axis": net_geometry.axis,
                     "net_geometry_source": net_geometry.source,
                     "min_play_seconds": rally_params.min_play_seconds,

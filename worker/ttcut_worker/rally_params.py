@@ -1,12 +1,14 @@
 """Fitted constants for the rally segmenter.
 
-Every number here was fitted against one video (`IMG_4833.MOV`, 107 rallies recovered from a
-BetterPlay AI cut).  The honest generalisation estimate is the cross-validated fold mean, not
-the whole-video score; both are recorded below.  Re-fit with `scripts/rally_fit.py`.
+The frame classifiers were fitted against `IMG_4833.MOV` (107 BetterPlay rallies).
+The optional pose clip filter additionally uses two human-labeled matches. Frame-fit
+validation is recorded below; clip-filter development and its validation limits are in
+docs/auto-clipping-2026-10-02.md. Refit with scripts/rally_fit.py or fit_clip_filter.py.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+import math
 
 from .rally_features import FEATURE_NAMES, POSE_AUGMENTED_FEATURE_NAMES
 
@@ -26,6 +28,26 @@ LEGACY_RALLY_MAX_GAP_SECONDS = 3.0
 
 
 @dataclass(frozen=True)
+class ClipFilterParams:
+    """Logistic clip score: log1p(raw duration), then mean frame features."""
+    feature_mean: tuple[float, ...]
+    feature_scale: tuple[float, ...]
+    weights: tuple[float, ...]
+    intercept: float
+    threshold: float
+
+    def __post_init__(self) -> None:
+        if not self.weights or not (len(self.weights) == len(self.feature_mean)
+                                    == len(self.feature_scale)):
+            raise ValueError("clip filter arrays must have the same nonzero length")
+        if not all(math.isfinite(v) for v in (*self.feature_mean, *self.feature_scale,
+                                               *self.weights, self.intercept, self.threshold)):
+            raise ValueError("clip filter parameters must be finite")
+        if any(v <= 0 for v in self.feature_scale):
+            raise ValueError("clip filter scales must be positive")
+
+
+@dataclass(frozen=True)
 class RallyParams:
     """Weights are in `feature_names` order, over standardised features."""
     feature_mean: tuple[float, ...]
@@ -39,12 +61,32 @@ class RallyParams:
     lead_in_seconds: float
     lead_out_seconds: float
     feature_names: tuple[str, ...] = FEATURE_NAMES
+    clip_filter: ClipFilterParams | None = None
+    recovery_exit_penalty: float | None = None
+    recovery_min_play_seconds: float | None = None
+
+    @classmethod
+    def from_dict(cls, value: dict) -> "RallyParams":
+        values = {k: tuple(v) if isinstance(v, list) else v for k, v in value.items()}
+        if isinstance(values.get("clip_filter"), dict):
+            values["clip_filter"] = ClipFilterParams(**{
+                k: tuple(v) if isinstance(v, list) else v
+                for k, v in values["clip_filter"].items()})
+        return cls(**values)
 
     @property
     def uses_pose(self) -> bool:
         return self.feature_names != FEATURE_NAMES
 
     def __post_init__(self) -> None:
+        recovery = (self.recovery_exit_penalty, self.recovery_min_play_seconds)
+        if any(v is not None for v in recovery):
+            if not all(v is not None and math.isfinite(v) and v >= 0 for v in recovery):
+                raise ValueError("recovery requires finite non-negative penalty and duration")
+            if recovery[0] > self.exit_penalty or recovery[1] > self.min_play_seconds:
+                raise ValueError("recovery must not be stricter than the main pass")
+        if self.clip_filter and len(self.clip_filter.weights) != len(self.feature_names) + 1:
+            raise ValueError("clip filter must cover duration and every frame feature")
         for name in ("feature_mean", "feature_scale", "weights"):
             if len(getattr(self, name)) != len(self.feature_names):
                 raise ValueError(f"{name} must have {len(self.feature_names)} entries")
@@ -92,7 +134,7 @@ DEFAULT_RALLY_PARAMS = RallyParams(
 # The recall bias is added to the intercept after fitting. Without it the fit takes pose as
 # licence to be stricter -- 1 junk clip, but 5 missed -- which is the wrong trade: a junk clip
 # is deleted in a second, a missing rally is silently gone.
-POSE_RALLY_PARAMS = RallyParams(
+BASE_POSE_RALLY_PARAMS = RallyParams(
     feature_mean=(0.190398, 0.435804, 0.318039, 2.716933, 0.356121, 0.187364,
                   0.721302, 1.211804, 0.394428, -0.414586, 0.853067),
     feature_scale=(0.29729, 0.693242, 0.275778, 2.965899, 0.577626, 0.261953,
@@ -110,6 +152,35 @@ POSE_RALLY_PARAMS = RallyParams(
     lead_in_seconds=2.0,
     lead_out_seconds=1.5,
     feature_names=POSE_AUGMENTED_FEATURE_NAMES,
+)
+
+# Whole-clip rejection fitted on IMG_4833 and two user-labeled matches (2026-10-02).
+# Keep a permissive candidate pass so short points reach the clip classifier.
+# Feature order: log1p(unpadded seconds), then POSE_AUGMENTED_FEATURE_NAMES means.
+# Reproduce with scripts/fit_clip_filter.py; see docs/auto-clipping-2026-10-02.md.
+POSE_RALLY_PARAMS = replace(
+    BASE_POSE_RALLY_PARAMS,
+    recovery_exit_penalty=16.0,
+    recovery_min_play_seconds=0.5,
+    clip_filter=ClipFilterParams(
+        feature_mean=(
+            1.351448892, 0.39273878, 1.191248858, 0.583136591,
+            5.755039816, 0.803648033, 0.346983187, 0.976334101,
+            1.539560087, 0.570811937, -0.290359984, 0.858723364,
+        ),
+        feature_scale=(
+            0.415381098, 0.249363633, 0.768249216, 0.20055305,
+            2.057548122, 0.449875272, 0.180878757, 0.276996909,
+            0.269698266, 0.233170252, 0.155122054, 0.213793631,
+        ),
+        weights=(
+            1.237821726, 0.811408725, -0.689925799, 1.160487106,
+            0.862212748, 0.204402674, 0.906011799, 0.366648689,
+            0.586872315, 0.061383123, 0.297218093, 0.043546351,
+        ),
+        intercept=3.126004654,
+        threshold=-1.0,
+    ),
 )
 
 # Stage 1 of two-stage analysis only produces intervals for stage 2 to refine, so it must not

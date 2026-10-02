@@ -67,8 +67,7 @@ def main() -> int:
         models = []
         for path in args.params:
             fitted = json.loads(path.read_text())["params"]
-            params = RallyParams(**{key: tuple(value) if isinstance(value, list) else value
-                                    for key, value in fitted.items()})
+            params = RallyParams.from_dict(fitted)
             if params.uses_pose and pose is None:
                 parser.error(f"{path} needs --pose")
             models.append((path.stem, params, pose if params.uses_pose else None))

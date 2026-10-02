@@ -1,0 +1,20 @@
+[
+  {
+    "name": "IMG_4833",
+    "cache": "worker/tests/fixtures/rally/IMG_4833.meta.json",
+    "gt": "worker/tests/fixtures/rally/IMG_4833.gt.json",
+    "pose": "worker/tests/fixtures/rally/IMG_4833.pose.npz"
+  },
+  {
+    "name": "match5",
+    "cache": "worker/tests/fixtures/rally/match5.meta.json",
+    "gt": "worker/tests/fixtures/rally/match5.gt.json",
+    "pose": "worker/tests/fixtures/rally/match5.pose.npz"
+  },
+  {
+    "name": "match4",
+    "cache": "worker/tests/fixtures/rally/match4.meta.json",
+    "gt": "worker/tests/fixtures/rally/match4.gt.json",
+    "pose": "worker/tests/fixtures/rally/match4.pose.npz"
+  }
+]

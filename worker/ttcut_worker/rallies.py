@@ -54,7 +54,9 @@ def group_rallies(
         raise ValueError("these rally parameters need player pose")
     rallies = _group_by_features(
         bounce_frames, points, calibration, net_geometry, params, duration_seconds, pose)
-    if not rallies and bounce_frames:
+    # An explicit clip rejection is a valid empty result, not a reason to bring
+    # background-table detections back through the legacy bounce grouper.
+    if not rallies and bounce_frames and params.clip_filter is None:
         # The segmenter found nothing where the bounce detector did see something. That means
         # its inputs are wrong -- a mis-resolved net axis, a bad calibration, a trajectory too
         # short to fill a feature window -- not that the video has no rallies. Returning an

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 # (start_key, end_key), most specific first
@@ -38,6 +40,8 @@ def _rally_list(payload) -> list[dict]:
 
 def load_intervals(path: Path) -> tuple[list[tuple[float, float]], dict]:
     """Rally intervals plus whatever metadata the file carries (duration, fps)."""
+    if Path(path).suffix.lower() == ".xml":
+        return load_xml_intervals(path)
     payload = json.loads(Path(path).read_text())
     rallies = _rally_list(payload)
     if not rallies:
@@ -60,4 +64,53 @@ def load_intervals(path: Path) -> tuple[list[tuple[float, float]], dict]:
         if isinstance(video, dict):
             meta.setdefault("source_duration_seconds", video.get("duration_seconds"))
             meta.setdefault("source_fps", video.get("fps"))
+    return intervals, meta
+
+
+def load_xml_intervals(path: Path) -> tuple[list[tuple[float, float]], dict]:
+    """Read source in/out points from a single-source FCP7 rally export.
+
+    Timeline start/end describe the joined cut, not the original footage. Audio
+    clipitems duplicate video labels and must never become additional rallies.
+    """
+    root = ET.parse(path).getroot()
+    sequence = root.find("sequence")
+    if root.tag != "xmeml" or sequence is None:
+        raise ValueError("expected an FCP7 xmeml sequence")
+    files = {f.get("id"): f for f in sequence.findall(".//file")
+             if f.find("pathurl") is not None}
+    intervals, sources = [], set()
+    meta = {"annotation_sha256": sha256(Path(path))}
+    for clip in sequence.findall("media/video/track/clipitem"):
+        reference = clip.find("file")
+        source = files.get(reference.get("id")) if reference is not None else None
+        if source is None:
+            raise ValueError("video clip has no resolved source file")
+        sources.add(source.findtext("pathurl"))
+        if len(sources) > 1:
+            raise ValueError("rally evaluation requires one source video")
+        if clip.find("filter") is not None:
+            raise ValueError("filtered or retimed clips are not supported as rally labels")
+        rate = source.find("rate")
+        if rate is None:
+            rate = clip.find("rate")
+        if rate is None:
+            rate = sequence.find("rate")
+        fps = float(rate.findtext("timebase")) if rate is not None else 0.0
+        if rate is not None and rate.findtext("ntsc", "FALSE").upper() == "TRUE":
+            fps *= 1000 / 1001
+        if not math.isfinite(fps) or fps <= 0:
+            raise ValueError("invalid XML source frame rate")
+        start, end = int(clip.findtext("in")), int(clip.findtext("out"))
+        duration = int(source.findtext("duration"))
+        if not 0 <= start < end <= duration:
+            raise ValueError("XML source in/out points are outside the video")
+        intervals.append((start / fps, end / fps))
+        meta.update(source=source.findtext("pathurl"), source_fps=fps,
+                    source_duration_seconds=duration / fps)
+    if not intervals:
+        raise ValueError("XML contains no video rally clips")
+    intervals.sort()
+    if any(a[1] > b[0] for a, b in zip(intervals, intervals[1:])):
+        raise ValueError("XML rally labels overlap in source time")
     return intervals, meta
