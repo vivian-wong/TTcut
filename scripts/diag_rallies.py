@@ -212,7 +212,7 @@ def track(path: Path, calibration: TableCalibration, device: str, threshold: flo
 
 def load_ground_truth() -> list[tuple[float, float]]:
     """BetterPlay clip boundaries recovered by fingerprint alignment, if present."""
-    path = ROOT / "betterplay_segments.json"
+    path = ROOT / "dataset" / "annotations" / "legacy" / "betterplay_segments.json"
     if not path.is_file():
         return []
     data = json.loads(path.read_text())

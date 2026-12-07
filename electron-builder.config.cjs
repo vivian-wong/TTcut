@@ -5,13 +5,13 @@ const repo = process.env.TTCUT_GITHUB_REPO || 'TTcut';
 
 module.exports = {
   appId: 'com.weiye.ttcut',
-  productName: 'TTcut',
+  productName: "Vivian's TT Cutting Tool",
   asar: true,
   directories: {
     output: 'out/make',
     buildResources: 'public',
   },
-  artifactName: 'TTcut-${version}-${arch}.${ext}',
+  artifactName: 'Vivian-TT-Cutting-Tool-${version}-${arch}.${ext}',
   generateUpdatesFilesForAllChannels: true,
   publish: [{
     provider: 'github',
@@ -20,18 +20,19 @@ module.exports = {
     channel: updateChannel,
   }],
   mac: {
+    minimumSystemVersion: '14.0',
     target: [
       { target: 'dmg', arch: ['arm64'] },
       { target: 'zip', arch: ['arm64'] },
     ],
-    icon: process.env.TTCUT_MAC_ICON || 'public/ttcut-icon.png',
+    icon: process.env.TTCUT_MAC_ICON || 'public/vivian-tool-icon.png',
     category: 'public.app-category.sports',
     hardenedRuntime: Boolean(process.env.TTCUT_MAC_SIGNING_IDENTITY),
     gatekeeperAssess: false,
   },
   dmg: {
-    title: 'TTcut',
-    icon: process.env.TTCUT_MAC_ICON || 'public/ttcut-icon.png',
+    title: "Vivian's TT Cutting Tool",
+    icon: process.env.TTCUT_MAC_ICON || 'public/vivian-tool-icon.png',
     sign: Boolean(process.env.TTCUT_MAC_SIGNING_IDENTITY),
   },
 };

@@ -147,7 +147,7 @@ export function buildPremiereXml(
     const duration = sourceOut - sourceIn;
     const start = cursor;
     const end = start + duration;
-    const clipName = escapeXml(`Rally ${String(offset + 1).padStart(3, '0')}`);
+    const clipName = escapeXml(`Rally ${String(offset + 1).padStart(3, '0')}${segment.favorite ? ' [Favorite]' : ''}`);
     const videoId = `video-${offset + 1}`;
     const file = offset === 0
       ? `<file id="file-1"><name>${sourceName}</name><pathurl>${sourcePath}</pathurl>${rateXml(rate)}<duration>${sourceDuration}</duration><media><video><samplecharacteristics>${rateXml(rate)}<width>${metadata.width}</width><height>${metadata.height}</height><pixelaspectratio>square</pixelaspectratio></samplecharacteristics></video>${sourceAudio}</media></file>`

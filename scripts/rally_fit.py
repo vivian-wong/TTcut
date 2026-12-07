@@ -252,7 +252,7 @@ def main() -> int:
     calibration = TableCalibration.from_points(
         calibration_meta["video_width"], calibration_meta["video_height"],
         calibration_meta["points"])
-    geometry = resolve_net_geometry(calibration)
+    geometry = resolve_net_geometry(calibration, meta.get("table_analysis"))
     pose = PoseSignals.load(args.pose) if args.pose else None
     features = rally_features(points, meta["bounce_frames"], calibration, geometry, pose)
     times, matrix, fps = features.time, features.matrix, features.analysis_fps

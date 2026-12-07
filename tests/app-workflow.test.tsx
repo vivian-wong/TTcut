@@ -159,7 +159,7 @@ describe('App workflow notices and multi-task entry', () => {
     expect(await screen.findByText('The downloaded update could not be verified. Download it manually from the official release page.')).toBeVisible();
     const manualDownload = screen.getByRole('button', { name: 'Download update manually' });
     fireEvent.click(manualDownload);
-    expect(window.ttcut.openExternalUrl).toHaveBeenCalledWith('https://github.com/WeiyePlayer/TTcut/releases');
+    expect(window.ttcut.openExternalUrl).toHaveBeenCalledWith('https://github.com/vivian-wong/TTcut/releases');
   });
 
   it('does not expose an export strategy setting', async () => {
@@ -225,16 +225,14 @@ describe('App workflow notices and multi-task entry', () => {
     })));
   });
 
-  it('replaces release notes with an author-contact QR tooltip', async () => {
+  it('shows the new text identity without legacy branding or author links', async () => {
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: '设置' }));
-
-    expect(screen.queryByRole('button', { name: '更新日志' })).toBeNull();
-    expect(screen.getByRole('button', { name: '联系作者' })).toBeVisible();
-    const tooltip = screen.getByRole('tooltip');
-    expect(tooltip).toHaveAttribute('id', 'contact-author-qr');
-    expect(within(tooltip).getByText('微信扫码联系作者')).toBeVisible();
-    expect(within(tooltip).getByRole('img', { name: '联系作者微信二维码' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: "Vivian's TT Cutting Tool" })).toBeVisible();
+    expect(screen.queryByText(/TTcut/i)).toBeNull();
+    expect(screen.queryByText('1.2.9')).toBeNull();
+    expect(screen.queryByRole('button', { name: '联系作者' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '打赏作者' })).toBeNull();
   });
 
   it('does not expose a ball model selector', async () => {
@@ -439,7 +437,7 @@ describe('App workflow notices and multi-task entry', () => {
       clips: rallies.map((rally) => ({
         clipId: rally.id, source: 'detected' as const, sourceRallyId: rally.id, rallyIndex: rally.index, bounceCount: rally.bounce_count,
         defaultStart: rally.start_time_seconds, defaultEnd: rally.end_time_seconds,
-        start: rally.start_time_seconds, end: rally.end_time_seconds, selected: rally.id === 'rally_001',
+        start: rally.start_time_seconds, end: rally.end_time_seconds, selected: rally.id === 'rally_001', favorite: rally.id === 'rally_001',
       })),
       reasons: [['rally_002', 'let']],
       match_score: { names: ['Viv', 'Yan'], text: '5, -4, 10' },
@@ -456,6 +454,14 @@ describe('App workflow notices and multi-task entry', () => {
     expect(screen.getByRole('combobox', { name: /Why removed\? Rally 2/ })).toHaveValue('let');
     expect(screen.getByDisplayValue('5, -4, 10')).toBeVisible();
     expect(window.ttcut.loadReviewDraft).toHaveBeenCalledWith(id);
+    expect(screen.getByRole('button', { name: 'Remove favorite Rally 1' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove favorite Rally 1' }));
+    expect(screen.getByRole('button', { name: 'Favorite Rally 1' })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    expect(screen.getByRole('button', { name: 'Remove favorite Rally 1' })).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(window.ttcut.saveReviewDraft).toHaveBeenCalledWith(expect.objectContaining({
+      clips: expect.arrayContaining([expect.objectContaining({ clipId: 'rally_001', favorite: true })]),
+    })));
   });
 
   it('joins several videos in file-name order and finds the table in the first', async () => {
@@ -530,6 +536,15 @@ describe('App workflow notices and multi-task entry', () => {
     expect(box().checked).toBe(false);
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
     expect(box().checked).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Join rallies 1 and 2' }));
+    expect(screen.queryByRole('checkbox', { name: 'Rally 2' })).toBeNull();
+    expect(document.querySelectorAll('.timeline-clip')).toHaveLength(1);
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    expect(box().checked).toBe(true);
+    expect(document.querySelectorAll('.timeline-clip')).toHaveLength(2);
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true, shiftKey: true });
+    expect(screen.queryByRole('checkbox', { name: 'Rally 2' })).toBeNull();
+    expect(document.querySelectorAll('.timeline-clip')).toHaveLength(1);
   });
 
   it('edits explicit custom ranges, preserves them on export cancellation, and resets them on back', async () => {
@@ -690,7 +705,7 @@ describe('App workflow notices and multi-task entry', () => {
         mode: 'custom',
         segments: [{ clip_id: 'rally_001', source: 'detected', rally_id: 'rally_001', display_index: 1, start_time_seconds: 0, end_time_seconds: draggedEnd }],
       },
-      outputs: { combined_video: false, rally_videos: true, premiere_xml: true },
+      outputs: { combined_video: true, rally_videos: true, premiere_xml: true },
     })));
     expect(window.ttcut.saveReviewLabels).toHaveBeenCalledWith(expect.objectContaining({
       schema_version: 1,

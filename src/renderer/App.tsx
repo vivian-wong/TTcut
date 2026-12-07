@@ -1,3 +1,4 @@
+import { RELEASES_URL } from '../shared/urls';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BLURBALL_CONFIDENCE_THRESHOLD_DEFAULT,
@@ -16,7 +17,6 @@ import {
   SETTINGS_VERSION,
 } from '../shared/contracts';
 import type { AppEvent, BootstrapData, PendingComponentImport, SelectedVideo } from '../shared/api';
-import { DONATION_URL, GITHUB_URL, RELEASES_URL, WEBSITE_URL } from '../shared/urls';
 import { formatTimestamp } from '../domain/time';
 import { createCustomClipDraft, customExportSegments, setCustomClipSelected, type CustomRallyClip } from '../domain/custom-clips';
 import { cameraNearSide, validateCalibration } from '../domain/calibration';
@@ -27,20 +27,16 @@ import { CalibrationSurface } from './CalibrationSurface';
 import { CustomCutPage } from './CustomCutPage';
 import { decodeClips, EMPTY_MATCH_SCORE, MatchScoreFields, reviewFlags, ScorePreview, useRallyIndex, type MatchScoreInput } from './MatchScore';
 import { parseMatchScore } from '../domain/match-score';
-import { scoreTimeline } from '../domain/score-timeline';
+import { selectedScoreTimeline } from '../domain/score-timeline';
 import { buildReviewLabels, type RemovalReason } from '../domain/review-labels';
 import { GlassRadioGroup } from './GlassRadioGroup';
-import packageJson from '../../package.json';
 import captureGuideImage from './assets/pingpong-table-with-pose-mannequins.png';
-import ttcutIcon from './assets/ttcut-icon.png';
-import contactAuthorQr from './assets/contact-author-qr.png';
 
 type View = 'auto' | 'history' | 'settings' | 'multi';
 type Step = 'select' | 'join' | 'joining' | 'calibrate' | 'analyzing' | 'empty' | 'mode' | 'custom' | 'cutting' | 'complete' | 'error';
 type VideoTaskOwner = 'single' | 'multi' | null;
 type PointName = keyof Calibration['points'];
 
-const appVersion = packageJson.version;
 const pointOrder: PointName[] = ['top_left', 'top_right', 'bottom_right', 'bottom_left'];
 
 function SidebarIcon({ kind }: { kind: 'scissors' | 'history' | 'settings' }) {
@@ -296,7 +292,7 @@ export function App() {
   useEffect(() => {
     if (updateState.status !== 'downloaded' || promptedUpdateVersion.current === updateState.version) return;
     promptedUpdateVersion.current = updateState.version;
-    if (window.confirm(`TTcut ${updateState.version ?? ''} 已下载完成。立即重启安装？\n选择“取消”可稍后重启。`)) {
+    if (window.confirm(`更新已下载完成。立即重启安装？\n选择“取消”可稍后重启。`)) {
       void window.ttcut.restartToUpdate();
     }
   }, [updateState]);
@@ -380,16 +376,15 @@ export function App() {
   }, [analysis]);
   const scoreGames = useMemo(() => matchScore.text.trim() ? parseMatchScore(matchScore.text) : null, [matchScore.text]);
   // Review: decode every clip in the draft, so the score can point at the ones that are not points.
-  const clipFlags = useMemo(() => {
-    const clips = customDraft ?? [];
-    return reviewFlags(clips, rallyIndex, decodeClips(clips, rallyIndex, scoreGames, matchScore.firstServer, nearSide));
-  }, [customDraft, rallyIndex, scoreGames, matchScore.firstServer, nearSide]);
-  // Export: decode only what was exported, in output order, and place it on the output timeline.
+  const scoreReading = useMemo(() => decodeClips(customDraft ?? [], rallyIndex, scoreGames,
+    matchScore.firstServer, nearSide, matchScore.outcomes),
+  [customDraft, rallyIndex, scoreGames, matchScore.firstServer, nearSide, matchScore.outcomes]);
+  const clipFlags = useMemo(() => reviewFlags(customDraft ?? [], rallyIndex, scoreReading), [customDraft, rallyIndex, scoreReading]);
+  // Keep the reviewed match scores when exporting a selection; omitted points still count.
   const scoreSpans = useMemo(() => {
-    if (!exportedClips) return null;
-    const reading = decodeClips(exportedClips, rallyIndex, scoreGames, matchScore.firstServer, nearSide);
-    return reading ? scoreTimeline(exportedClips, reading.clips) : null;
-  }, [exportedClips, rallyIndex, scoreGames, matchScore.firstServer, nearSide]);
+    if (!exportedClips || !scoreReading || !customDraft) return null;
+    return selectedScoreTimeline(customDraft, scoreReading.clips, exportedClips);
+  }, [exportedClips, customDraft, scoreReading]);
   const selectedCount = mode === 'all'
     ? analysis?.rallies.length ?? 0
     : mode === 'highlight'
@@ -644,6 +639,7 @@ export function App() {
       setCustomOutputs({ combined_video: true, rally_videos: false, premiere_xml: false });
       setExportResult(null);
       setError(null);
+      setMatchScore(EMPTY_MATCH_SCORE);
       restoringDraftRef.current = true;
       enterReview(opened.analysis);
       setView('auto');
@@ -827,14 +823,16 @@ export function App() {
           </button>
         )}
         <div className="titlebar-spacer" />
-        <div className="window-controls" onDoubleClick={(event) => event.stopPropagation()}>
-          <button type="button" aria-label="Minimize" onClick={() => void window.ttcut.minimize()}>—</button>
-          <button type="button" aria-label="Maximize or restore" onClick={() => void window.ttcut.toggleMaximize()}>□</button>
-          <button type="button" className="close-control" aria-label="Close" onClick={() => void window.ttcut.close()}>×</button>
-        </div>
+        {customWorkspace && <span className="toolbar-brand">Vivian's TT Cutting Tool</span>}
+
       </header>
       <aside className="sidebar">
-        <div className="brand"><img className="brand-icon" src={ttcutIcon} alt="" /><span>TTcut</span><small>v{bootstrap?.version ?? appVersion}</small></div>
+        <div className="window-controls" hidden={!bootstrap || bootstrap.platformCompatibility.platform === 'darwin'} onDoubleClick={(event) => event.stopPropagation()}>
+          <button type="button" className="close-control" aria-label="Close" onClick={() => void window.ttcut.close()}><span aria-hidden="true">×</span></button>
+          <button type="button" className="minimize-control" aria-label="Minimize" onClick={() => void window.ttcut.minimize()}><span aria-hidden="true">−</span></button>
+          <button type="button" className="maximize-control" aria-label="Maximize or restore" onClick={() => void window.ttcut.toggleMaximize()}><span aria-hidden="true">+</span></button>
+        </div>
+        <div className="brand"><span>Vivian's TT Cutting Tool</span></div>
         <nav aria-label="Primary navigation">
           <button aria-label={t.autoCut} title={t.autoCut} className={view === 'auto' || view === 'multi' ? 'active' : ''} onClick={() => requestView('auto')}><i /><SidebarIcon kind="scissors" /><span className="sidebar-label">{t.autoCut}</span></button>
           <button aria-label={t.history} title={t.history} className={view === 'history' ? 'active' : ''} onClick={() => requestView('history')}><i /><SidebarIcon kind="history" /><span className="sidebar-label">{t.history}</span></button>
@@ -863,19 +861,9 @@ export function App() {
           <section className="page settings-page">
             <div className="page-heading settings-heading"><h1>{t.settings}</h1></div>
             <div className="settings-grid">
-              <article className="card about-card">
-                <div className="about-brand"><img src={ttcutIcon} alt="" /><div><h2>TTcut</h2><p>{settings.language === 'zh-CN' ? `当前版本 ${bootstrap?.version ?? ''}` : `Version ${bootstrap?.version ?? ''}`}</p></div></div>
+              <article className="card app-identity"><h2>Vivian's TT Cutting Tool</h2><p>{settings.language === 'zh-CN' ? '你的乒乓球视频剪辑工作台。' : 'Your table tennis editing workspace.'}</p></article>
+              <article className="card app-update-card">
                 <div className="about-actions">
-                  <button className="secondary" onClick={() => void window.ttcut.openExternalUrl(WEBSITE_URL)}>{settings.language === 'zh-CN' ? '官方网站' : 'Website'}</button>
-                  <button className="secondary" onClick={() => void window.ttcut.openExternalUrl(GITHUB_URL)}>GitHub</button>
-                  <div className="contact-author">
-                    <button className="secondary contact-author-button" type="button" aria-describedby="contact-author-qr">{settings.language === 'zh-CN' ? '联系作者' : 'Contact author'}</button>
-                    <div className="contact-author-qr" id="contact-author-qr" role="tooltip">
-                      <img src={contactAuthorQr} alt={settings.language === 'zh-CN' ? '联系作者微信二维码' : 'WeChat QR code for contacting the author'} />
-                      <span>{settings.language === 'zh-CN' ? '微信扫码联系作者' : 'Scan with WeChat to contact the author'}</span>
-                    </div>
-                  </div>
-                  <button className="secondary donate-button" onClick={() => void window.ttcut.openExternalUrl(DONATION_URL)}>{settings.language === 'zh-CN' ? '打赏作者' : 'Support author'}</button>
                   <button className="secondary" disabled={updateState.status === 'checking'} onClick={() => updateState.status === 'downloaded' ? void window.ttcut.restartToUpdate() : void window.ttcut.checkForUpdates()}>{updateState.status === 'checking' ? (settings.language === 'zh-CN' ? '正在检查…' : 'Checking…') : updateState.status === 'downloaded' ? (settings.language === 'zh-CN' ? '立即重启' : 'Restart now') : (settings.language === 'zh-CN' ? '检查更新' : 'Check updates')}</button>
                   {updateState.status === 'error' && updateState.message === 'UPDATE_VERIFICATION_FAILED' && (
                     <button className="secondary" onClick={() => void window.ttcut.openExternalUrl(RELEASES_URL)}>
@@ -975,7 +963,7 @@ export function App() {
                 {setupOutcome && <p className={`setup-outcome ${setupOutcome}`}>{setupOutcome === 'success' ? t.setupSuccess : setupOutcome === 'pending' ? setupPendingText : setupOutcome === 'cancelled' ? t.setupCancelled : setupFailureCode === 'COMPONENT_DOWNLOAD_RETRY_EXHAUSTED' ? t.setupNetworkFailed : setupFailureCode && (setupFailureCode.startsWith('COMPONENT_IMPORT_') || setupFailureCode.startsWith('X264_') || setupFailureCode.startsWith('MACOS_') || setupFailureCode === 'MPS_RUNTIME_SELF_TEST_FAILED') ? localizedError(setupFailureCode, t) : t.setupFailed}</p>}
               </article>
               <article className="card actions-card">
-                <div><h2>{t.version}</h2><p>{appVersion}</p></div>
+                <div><h2>{settings.language === 'zh-CN' ? '诊断与复核' : 'Diagnostics & review'}</h2></div>
                 <button className="secondary" onClick={() => void window.ttcut.revealLogs()}>{t.logs}</button>
                 <button className="secondary" title={t.reviewLabelsDetail} onClick={() => void window.ttcut.openReviewLabels()}>{t.openLabelsFolder}</button>
                 <button className="secondary" onClick={() => void window.ttcut.openLicenses()}>{t.licenses}</button>
@@ -1164,6 +1152,7 @@ export function App() {
                 }}
                 flags={clipFlags}
                 scorePanel={<MatchScoreFields value={matchScore} onChange={setMatchScore} translations={t} />}
+                scoreReview={scoreGames ? { value: matchScore, reading: scoreReading, onChange: setMatchScore } : undefined}
                 reasons={removalReasons}
                 onReasonChange={(clipId, reason) => setRemovalReasons((current) => new Map(current).set(clipId, reason))}
                 onExport={(outputs) => {
@@ -1187,8 +1176,10 @@ export function App() {
                 <div className="card output-details custom-artifact-details">
                   <div><span>{t.outputPath}</span><strong>{exportResult.outputDirectory}</strong></div>
                   <div><span>{t.exportRallyVideos}</span><strong>{interpolate(t.exportedRallyVideos, { count: exportResult.rallyVideos.length })}</strong></div>
+                  {exportResult.allRalliesVideo && <div><span>{t.allRalliesVideo}</span><strong>{exportResult.allRalliesVideo.outputPath.split(/[\\/]/).pop()}</strong></div>}
                   <div><span>{t.exportPremiereXml}</span><strong>{exportResult.premiereXml ? t.exported : t.notExported}</strong></div>
                 </div>
+                {exportResult.allRalliesFailed && <div className="notice" role="status"><span>{t.allRalliesFailed}</span></div>}
                 {exportResult.partialSuccess && <div className="notice" role="status"><span>{t.partialExportNotice}</span></div>}
                 {exportResult.premiereXml?.quantizedForVfr && <div className="notice" role="status"><span>{t.xmlVfrNotice}</span></div>}
                 {exportResult.failedRallies.length > 0 && <div className="notice" role="status"><span>{interpolate(t.rallyExportFailures, { count: exportResult.failedRallies.length })} {interpolate(t.failedRallyDetails, { rallies: exportResult.failedRallies.map((failure) => failure.rallyIndex === undefined ? failure.rallyId ?? '?' : String(failure.rallyIndex)).join(', ') })}</span></div>}

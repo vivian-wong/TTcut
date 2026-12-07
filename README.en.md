@@ -8,26 +8,28 @@ TTcut is a local automatic table-tennis video cutter for players and enthusiasts
 
 Videos, analysis results, and history stay on the local computer. TTcut requires no account, uploads no video, and collects no telemetry. An internet connection is required when installing the resources needed for the first run; analysis, preview, and cutting can run offline after setup.
 
-> This fork targets Apple Silicon Macs (arm64) only. Intel Macs are not supported. The current application version is `v1.2.9`.
+> This fork targets Apple Silicon Macs (arm64) only. Intel Macs are not supported. The current application version is `v1.3.0`.
 
 ## Download and installation
 
-1. Download a DMG or ZIP from [this fork's Releases](https://github.com/vivian-wong/TTcut/releases).
-2. Open the DMG and drag TTcut to Applications, or unzip the portable archive into a folder you control.
-3. On first launch, open Settings and approve installation of the local analysis and media resources.
-4. You do not need to install Python 3.12 manually. TTcut installs an Apple Silicon-compatible local Python analysis environment and detects or installs the video-processing tool.
+Download [v1.3.0 for Apple Silicon](https://github.com/vivian-wong/TTcut/releases/tag/v1.3.0)
+(DMG or ZIP). The app is named **Vivian's TT Cutting Tool** and targets macOS 14+.
+It has no Developer ID signature and is not notarized.
 
-TTcut uses Apple GPU (MPS) acceleration on Apple Silicon when available and falls back to CPU if accelerated setup or its self-test fails. Its video-processing capability reads media information, cuts and joins segments, and validates exported files.
+Install Python 3.12 and the video-processing tool listed in the guide below,
+then install the pinned analysis component from Settings. Both model files are bundled. Follow the complete
+[Mac installation and development guide](docs/macos-setup.md) for first launch,
+prerequisites, model downloads, editing, testing, and packaging.
 
-## What's new in v1.2.9
+## What's new in v1.3.0
 
-- Settings now offers Analysis precision: Default retains the established full-video analysis, while High precision first finds candidate rallies and then runs a finer second analysis over those intervals. It takes longer.
-- After calibration, variable-frame-rate video is preferentially converted to constant-frame-rate processing media for analysis, preview, cutting, and newly created XML. The original video remains the identity, calibration, and default-output source.
-- If constant-frame-rate preparation runs out of space, transcoding fails, or output validation fails, TTcut shows a clear warning and continues analysis with the original variable-frame-rate video.
-- Improved the rally-analysis flow and settings defaults, and fixed related progress, history, and export hand-offs.
-- macOS distribution is now arm64-only; first-run setup selects the matching analysis runtime and adapts export filters to the installed video-processing tool.
+- Manual cutting, joining recordings, adjustable playback speed, and saved review edits.
+- Ball/pose rally segmentation and filtering of non-rally clips.
+- Favorite clips, undo/redo, and favorite labels in Premiere XML.
+- Reviewed match scores, point-winner corrections, and scoreboard video export.
+- Current Mac branding and verified arm64 DMG/ZIP packaging.
 
-See the [v1.2.9 release notes](docs/release-notes-v1.2.9.en.md) for the complete details.
+See [release notes](docs/release-notes-v1.3.0.en.md) and [verification status](docs/release-status.md).
 
 ## Contact the author on WeChat: m2924931661
 
@@ -62,9 +64,31 @@ The analysis page reports real processing progress. A running task can be cancel
 
 For All rallies and Highlights, choose pre-roll and post-roll durations in Settings. Custom mode lets you adjust each clip's start and end directly on its dedicated timeline before exporting. Custom export can retain the combined MP4 and optionally create one MP4 per rally and a Premiere-importable FCP7 XML. Results are stored beside the source video:
 
-- `match.mp4` becomes `match_ttcut.mp4`.
-- Existing names are preserved; TTcut uses `match_ttcut_2.mp4`, `match_ttcut_3.mp4`, and so on.
-- After export, play the result directly or reveal it in File Explorer.
+- `match.mp4` becomes `match - all rallies.mp4`.
+- Existing names are preserved; TTcut uses `match - all rallies (2).mp4`, `match - all rallies (3).mp4`, and so on.
+- After export, play the result directly or reveal it in Finder.
+
+In Custom review, press **F** while the red playhead is inside a selected rally to
+toggle its favorite status, or click the **star** beside a rally in the left panel.
+Favorites are saved with the review and support Undo/Redo. Favoriting is separate
+from selecting a clip for export. Exported XML names favorite clips
+`Rally 001 [Favorite]` (including linked audio), so search for `Favorite` in your
+video editor. The source filename and clip timing stay the same.
+
+To add a scoreboard to a reviewed match, enter the player names and each game's
+final score in Player A–Player B order (for example, `9-11, 13-15, 7-11`), then
+click **Generate from selected rallies**. Previously unchecked clips become
+non-points. The generated scores are estimates from the final score and available
+bounce evidence; review each rally's **Point winner** and choose a player,
+**Not a point**, or the ordered winners of two points in a merged clip. Choose
+**Auto** to release a correction. Confirmed outcomes stay fixed while the remaining
+draft scores update; incompatible corrections show an error instead of being ignored.
+
+Use **Last rally first** to review backward from the result. Corrections are saved
+with the review in History. The live scoreboard appears at the bottom right, as it
+does in exports. Unchecking a rally after scoring omits its video but preserves its
+point in the match score. Export a combined video, then choose **Save video with
+score** in the result preview to burn in the reviewed scoreboard.
 
 ### 5. History
 
@@ -76,10 +100,10 @@ Select multiple MP4 files in Batch tasks. On entry, TTcut automatically calibrat
 
 ## Cutting rules
 
-- Raw rallies separated by less than 5 seconds are merged into one cut group; a gap of exactly 5 seconds or more starts a new group.
-- Pre-roll and post-roll settings are applied once per cut group.
-- One additional closing second is retained after the last rally in each group before the selected post-roll is applied, clamped to the source duration.
-- Expanded segments that overlap are merged again to avoid duplicate footage.
+The analysis worker proposes rally boundaries using ball and player-pose evidence.
+Review those boundaries before export. Current exports preserve one clip per rally;
+custom cuts use the reviewed start/end times. Old upstream five-second merging
+rules do not describe this branch's current behavior.
 
 ## Local analysis
 
@@ -105,26 +129,18 @@ Regular videos use the default processing configuration. An optional video-proce
 
 ## Run from source
 
-Requirements: macOS, Node.js 22, npm 10, and Python 3.12 for local analysis. Install dependencies and start TTcut:
+Clone the **macos** branch, not the default `main` branch:
 
 ```sh
-npm install
-npm start
+git clone --branch macos https://github.com/vivian-wong/TTcut.git
+cd TTcut
+npm ci
 ```
 
-Validation and packaging:
-
-```sh
-npm run typecheck
-npm test
-python -m pytest worker/tests -q
-npm run test:e2e
-npm run make
-```
-
-`npm run make` creates the current version's local unsigned DMG, ZIP, and macOS update metadata; it does not change the version or upload a Release. Set `TTCUT_MAC_SIGNING_IDENTITY` when building a signed distribution.
-
-Videos, model weights, and runtime resources required by the real end-to-end workflow are not distributed with the repository and must be supplied as verified local files on the test machine. Startup and pre-task checks determine macOS architecture and local resource compatibility.
+Before `npm start`, install the prerequisites, verified model files, and pose helper
+as described in [Mac setup and development](docs/macos-setup.md).
+The release was built with Node 24.11.0 and npm 11.6.1. `npm run make` produces
+local DMG/ZIP files; it does not publish a release.
 
 ## Known limitations
 

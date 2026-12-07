@@ -1,3 +1,8 @@
+> **macOS 分支 / Mac release v1.3.0:** 当前 Mac 应用名为 **Vivian’s TT Cutting Tool**，仅发布 Apple Silicon (arm64) 安装包。
+> [下载 v1.3.0](https://github.com/vivian-wong/TTcut/releases/tag/v1.3.0) · [Mac 安装与源码开发指南（English）](docs/macos-setup.md) · [验证记录](docs/release-status.md)。
+> 安装 Python 3.12 与视频处理工具 后，在设置中安装分析组件。安装包包含两个模型；无 Developer ID 签名、未经 Apple 公证。
+> 下方保留上游中文说明；Windows 安装、旧版本和旧剪辑规则不适用于当前 Mac 发行版。
+
 # TTcut
 
 <p align="center"><img src="public/ttcut-icon.png" alt="TTcut 图标" width="160"></p>
@@ -15,7 +20,7 @@ TTcut 是一款面向乒乓球爱好者的本地乒乓球视频自动剪辑工�
 1. 从 [此 fork 的 Releases](https://github.com/vivian-wong/TTcut/releases) 下载 DMG 或 ZIP。
 2. 打开 DMG 将 TTcut 拖入“应用程序”，或将 ZIP 解压到你有权限的目录。
 3. 首次启动进入设置，同意后完成本地分析和视频处理组件安装。
-4. 不需要手动安装 Python 3.12；应用会自动安装与 Apple Silicon 匹配的本地 Python 分析环境，并检测或安装视频处理工具。
+4. 请先安装 Python 3.12 和开发指南中指定的视频处理工具；应用会基于已安装的 Python 创建本地分析环境。
 
 ## v1.2.9 更新
 

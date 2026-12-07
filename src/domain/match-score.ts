@@ -9,12 +9,15 @@
 
 export type Side = 0 | 1;
 export type GameScore = readonly [number, number];
+/** A confirmed outcome, in point order for clips containing two rallies. */
+export type RallyOutcome = 'a' | 'b' | 'extra' | 'aa' | 'ab' | 'ba' | 'bb';
 
 export type ClipEvidence = {
   durationSeconds: number;
   serveSide?: Side;
   lastBounceSide?: Side;
   confidence?: number;
+  outcome?: RallyOutcome;
 };
 
 export type ScoredClip = {
@@ -25,6 +28,7 @@ export type ScoredClip = {
   scoreAfter: GameScore;
   gamesAfter: GameScore;
   serverIsA: boolean;           // who served the clip's first point
+  outcome?: Exclude<RallyOutcome, 'extra'>;
 };
 
 export type ClipReading = { kind: 'extra' } | ScoredClip;
@@ -46,8 +50,14 @@ const EXTRA_SHORT_BONUS = 1.0;
 const EXTRA_SHORT_SECONDS = 4.5;
 export const LOW_CONFIDENCE = 0.8;
 const DOUBLE_COST = 3.0;
+// Clips before the first point are warm-up, which looks just like play, so they are cheap to
+// leave out: the match is read back from its last point, however much hitting came before.
+// Not free, or a clean opening point is traded for a later clip with no evidence. On match 1
+// with six point-like warm-up clips in front, 2.0 left all six out and flagged no extra real
+// points; the full 4.0 left three in and flagged three real points; 1.0 also flags real ones.
+const WARMUP_COST = 2.0;
 const DECIDING_GAME_SWITCH_AT = 5;
-const MAX_GAME_POINTS = 64;       // state key stride; far above any real game
+const MAX_GAME_POINTS = 128;      // includes all accepted two-digit shorthand scores
 
 /**
  * The match score, one entry per game, in either form:
@@ -66,7 +76,9 @@ export function parseMatchScore(text: string): GameScore[] | null {
       return token.startsWith('-') ? [loser, winner] as const : [winner, loser] as const;
     });
   }
-  const games = [...text.matchAll(/(\d{1,2})\s*[-:–]\s*(\d{1,2})/g)]
+  const fullScore = /(\d{1,2})\s*[-:–]\s*(\d{1,2})/g;
+  if (text.replace(fullScore, '').replace(/[,;\s]/g, '')) return null;
+  const games = [...text.matchAll(fullScore)]
     .map((match) => [Number(match[1]), Number(match[2])] as const);
   if (!games.length || !games.every(([a, b]) => legalFinal(a, b))) return null;
   return games;
@@ -126,6 +138,8 @@ const stateA = (key: number) => key % MAX_GAME_POINTS;
 function decodeHypothesis(clips: readonly ClipEvidence[], games: readonly GameScore[], h: Hypothesis) {
   const layout = layoutOf(games);
   const total = layout.length;
+  // A completed match only reaches a deciding game when games won were tied before it.
+  const decidingGame = games.slice(0, -1).reduce((balance, [a, b]) => balance + (a > b ? 1 : -1), 0) === 0;
 
   // Point number `index` scored with A on `a` points in its game. Returns the next state and
   // its cost, or null if the recorded score makes this impossible.
@@ -139,7 +153,7 @@ function decodeHypothesis(clips: readonly ClipEvidence[], games: readonly GameSc
     if (aAfter > final[0] || bAfter > final[1]) return null;
     const crosses = index + 1 >= total || layout[index + 1]?.game !== game;
     if (crosses ? aAfter !== final[0] || bAfter !== final[1] : gameOver(aAfter, bAfter)) return null;
-    const aHere = sideOfA(games.length, h, game, k, a);
+    const aHere = sideOfA(decidingGame ? games.length : 0, h, game, k, a);
     const firstServerIsA = Boolean(h.aServesFirst ^ (game % 2));
     const serverIsA = (serverSlot(k, deuce) === 0) === firstServerIsA;
     const serverSide = serverIsA ? aHere : ((aHere ^ 1) as Side);
@@ -164,16 +178,28 @@ function decodeHypothesis(clips: readonly ClipEvidence[], games: readonly GameSc
     for (const [state, cost] of states) {
       const index = stateIndex(state);
       const a = stateA(state);
-      relax(state, cost + extraCost(clip), { from: state, kind: 'extra', serverIsA: true, winners: [] });
+      const extra = index === 0 ? Math.min(WARMUP_COST, extraCost(clip)) : extraCost(clip);
+      if (!clip.outcome || clip.outcome === 'extra') {
+        relax(state, cost + extra, { from: state, kind: 'extra', serverIsA: true, winners: [] });
+      }
+      if (clip.outcome === 'extra') continue;
       if (index >= total) continue;
       for (const winnerIsA of [true, false]) {
+        const firstWinner = winnerIsA ? 'a' : 'b';
+        if (clip.outcome && !clip.outcome.startsWith(firstWinner)) continue;
         const first = point(index, a, winnerIsA, clip.serveSide, clip.lastBounceSide);
         if (!first) continue;
-        relax(first.next, cost + first.cost,
-          { from: state, kind: 'point', serverIsA: first.serverIsA, winners: [winnerIsA] });
+        if (!clip.outcome || clip.outcome.length === 1) {
+          relax(first.next, cost + first.cost,
+            { from: state, kind: 'point', serverIsA: first.serverIsA, winners: [winnerIsA] });
+        }
+        if (clip.outcome?.length === 1) continue;
         const secondIndex = stateIndex(first.next);
         if (secondIndex >= total) continue;
+        // One overlay cannot show two different games inside the same clip.
+        if (layout[secondIndex]?.game !== layout[index]?.game) continue;
         for (const secondWinnerIsA of [true, false]) {
+          if (clip.outcome && clip.outcome[1] !== (secondWinnerIsA ? 'a' : 'b')) continue;
           // a merged clip: its serve belongs to the first point, its last bounce to the second
           const firstServeOnly = point(index, a, winnerIsA, clip.serveSide, undefined);
           const second = point(secondIndex, stateA(first.next), secondWinnerIsA, undefined, clip.lastBounceSide);
@@ -215,6 +241,8 @@ export function decodeMatch(
   games: readonly GameScore[],
   hint: FirstServeHint = {},
 ): MatchReading | null {
+  if (!games.length || games.some(([a, b]) => !Number.isInteger(a) || !Number.isInteger(b)
+    || a < 0 || b < 0 || a >= MAX_GAME_POINTS || b >= MAX_GAME_POINTS || !legalFinal(a, b))) return null;
   let best: NonNullable<ReturnType<typeof decodeHypothesis>> | null = null;
   for (const aSideFirstGame of [0, 1] as const) {
     for (const aServesFirst of [0, 1] as const) {
@@ -261,6 +289,7 @@ function narrate(steps: Step[], layout: Layout[], games: readonly GameScore[], c
       scoreAfter: [after[0], after[1]],
       gamesAfter: [won[0], won[1]],
       serverIsA: step.serverIsA,
+      outcome: step.winners.map((a) => a ? 'a' : 'b').join('') as Exclude<RallyOutcome, 'extra'>,
     };
   });
   return { clips, cost, extras };

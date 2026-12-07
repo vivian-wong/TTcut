@@ -34,10 +34,11 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
-    value = json.loads(args.cache.read_text())["calibration"]
+    meta = json.loads(args.cache.read_text())
+    value = meta["calibration"]
     calibration = TableCalibration.from_points(
         value["video_width"], value["video_height"], value["points"])
-    geometry = resolve_net_geometry(calibration)
+    geometry = resolve_net_geometry(calibration, meta.get("table_analysis"))
     with args.pose.open() as handle:
         times, frames = parse_pose_lines(handle)
     anchors = player_anchors(calibration, geometry)

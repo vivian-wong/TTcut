@@ -14,12 +14,13 @@ export function drawScoreboard(
   const unit = height / 720;
   const row = Math.round(44 * unit);
   const pad = Math.round(14 * unit);
-  const left = Math.round(24 * unit);
-  const top = Math.round(24 * unit);
   const nameWidth = Math.round(220 * unit);
   const cell = Math.round(52 * unit);
   const panelWidth = pad + nameWidth + cell * 2 + pad;
   const panelHeight = row * 2 + pad * 2 + Math.round(22 * unit);
+  const margin = Math.round(24 * unit);
+  const left = Math.max(0, width - panelWidth - margin);
+  const top = Math.max(0, height - panelHeight - margin);
 
   context.save();
   context.fillStyle = 'rgba(12, 16, 24, 0.78)';

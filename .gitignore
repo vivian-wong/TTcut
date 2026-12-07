@@ -51,3 +51,24 @@ artifacts/match5/
 artifacts/rule/
 artifacts/scale1.25/
 artifacts/scale2.5/
+
+artifacts/match6/
+
+# Regenerable dataset intermediates and training reports
+dataset/results/
+dataset/**/pose.jsonl
+
+# Local footage, experiments, browser captures, and debug sessions
+artifacts/
+.claude-debug/
+.playwright-mcp/
+dataset/*
+!dataset/annotations/
+dataset/annotations/*
+!dataset/annotations/legacy/
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx

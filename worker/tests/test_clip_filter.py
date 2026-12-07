@@ -78,4 +78,17 @@ def test_recovery_adds_short_point_without_splitting_existing_play(monkeypatch):
                      lead_in_seconds=0, lead_out_seconds=0,
                      recovery_exit_penalty=16, recovery_min_play_seconds=.5)
     clips = module.segment(features, params, 15.)
-    assert clips == pytest.approx([(1., 6.), (310 / 30, 328 / 30)])
+    np.testing.assert_allclose(clips, [(1., 6.), (310 / 30, 328 / 30)])
+
+
+def test_new_match_retains_recovered_net_direction_in_offline_evaluation():
+    # Its aspect ratio suggests width, but the app recovered a length-axis net.
+    # Dropping that metadata assigns the far slot to a background player and
+    # raises misses from two to six on the same cached ball trajectory.
+    match = load_match(dict(name='match6', cache=f'{FIXTURES}/match6.meta.json',
+                           gt=f'{FIXTURES}/match6.gt.json', pose=f'{FIXTURES}/match6.pose.npz'))
+    current = score(segment(match.features, POSE_RALLY_PARAMS, match.duration), match)
+    assert current['rallies'] == 57
+    assert current['misses'] <= 2
+    assert current['false_positives'] <= 29
+    assert current['iou'] >= .71

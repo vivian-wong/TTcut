@@ -5,6 +5,8 @@ import {
   createManualCustomClip,
   createManualCustomClipRange,
   deleteCustomClip,
+  joinCustomClipWithNext,
+  reindexCustomClips,
   resizeCustomClip,
   setCustomClipSelected,
   type CustomRallyClip,
@@ -12,6 +14,9 @@ import {
 import { CustomTimeline, type TimelineToolMode } from './CustomTimeline';
 import { DEFAULT_REMOVAL_REASON, type RemovalReason } from '../domain/review-labels';
 import { interpolate, type Messages } from './i18n';
+import type { ClipReading, MatchReading } from '../domain/match-score';
+import { RallyScoreEditor, ReviewScoreOverlay, scoreFromSelection, type MatchScoreInput } from './MatchScore';
+import { sourceBoardAt } from '../domain/score-timeline';
 
 // Keys 1, 2 and 5 pick the speed.
 const PLAYBACK_RATES = [1, 2, 5] as const;
@@ -122,6 +127,7 @@ export function CustomCutPage({
   onExport,
   flags,
   scorePanel,
+  scoreReview,
   reasons,
   onReasonChange,
 }: {
@@ -138,6 +144,7 @@ export function CustomCutPage({
   /** Clips to look at first: not a point by the score, or low confidence. */
   flags?: ReadonlyMap<string, 'not-point' | 'check'>;
   scorePanel?: ReactNode;
+  scoreReview?: { value: MatchScoreInput; reading: MatchReading | null; onChange: (value: MatchScoreInput) => void } | undefined;
   /** Why the operator removed each unchecked clip, kept as training labels. */
   reasons?: ReadonlyMap<string, RemovalReason>;
   onReasonChange?: (clipId: string, reason: RemovalReason) => void;
@@ -151,13 +158,22 @@ export function CustomCutPage({
   const [exportOptionsOpen, setExportOptionsOpen] = useState(false);
   const selectedCount = clips.filter((clip) => clip.selected).length;
   const [flaggedFirst, setFlaggedFirst] = useState(false);
+  const [lastFirst, setLastFirst] = useState(false);
+  const [showScore, setShowScore] = useState(true);
   // M marks where a rally starts at the playhead; pressing it again ends the rally there
   const [pendingMark, setPendingMark] = useState<number | null>(null);
   const flaggedCount = clips.filter((clip) => flags?.has(clip.clipId)).length;
   const notPointSelected = clips.filter((clip) => clip.selected && flags?.get(clip.clipId) === 'not-point');
-  const shownClips = flaggedFirst && flags
-    ? [...clips].sort((a, b) => rank(flags.get(a.clipId)) - rank(flags.get(b.clipId)) || a.start - b.start)
-    : clips;
+  const chronologicalClips = reindexCustomClips(clips);
+  const nextClipById = new Map(chronologicalClips.map((clip, index) => [clip.clipId, chronologicalClips[index + 1]]));
+  const readings = new Map<string, ClipReading>(clips.flatMap((clip, index) => {
+    const reading = scoreReview?.reading?.clips[index];
+    return reading ? [[clip.clipId, reading] as const] : [];
+  }));
+  const shownClips = [...clips].sort((a, b) =>
+    (flaggedFirst ? rank(flags?.get(a.clipId)) - rank(flags?.get(b.clipId)) : 0)
+    || (lastFirst ? b.start - a.start : a.start - b.start));
+  const currentBoard = sourceBoardAt(clips, scoreReview?.reading?.clips ?? [], currentTime);
 
   const cancelExportClose = useCallback(() => {
     if (exportCloseTimerRef.current === null) return;
@@ -211,6 +227,26 @@ export function CustomCutPage({
     window.addEventListener('keydown', handleSpeedKey);
     return () => window.removeEventListener('keydown', handleSpeedKey);
   }, []);
+
+  const toggleFavorite = useCallback((clipId: string) => {
+    onClipsChange(clips.map((clip) => clip.clipId === clipId ? { ...clip, favorite: !clip.favorite } : clip));
+  }, [clips, onClipsChange]);
+
+  useEffect(() => {
+    const handleFavoriteKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key.toLowerCase() !== 'f') return;
+      const target = event.target;
+      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+      const now = videoRef.current?.currentTime ?? currentTime;
+      const clip = clips.find((item) => item.selected && now >= item.start && now < item.end);
+      if (!clip) return;
+      event.preventDefault();
+      toggleFavorite(clip.clipId);
+    };
+    window.addEventListener('keydown', handleFavoriteKey);
+    return () => window.removeEventListener('keydown', handleFavoriteKey);
+  }, [clips, currentTime, toggleFavorite]);
 
   const handleVideoKeyDown = useCallback((event: React.KeyboardEvent<HTMLVideoElement>) => {
     if (event.repeat || (event.code !== 'Space' && event.key !== ' ')) return;
@@ -304,7 +340,18 @@ export function CustomCutPage({
     <div className="custom-cut-page">
       <div className="custom-workspace" onContextMenu={(event) => { event.preventDefault(); setToolMode(null); }}>
         <section className="custom-rally-list" aria-label={translations.rally}>
+          <div className="custom-review-tools">
           {scorePanel}
+          {scoreReview && <div className="score-review-tools">
+            <button className="secondary" type="button" onClick={() => scoreReview.onChange(scoreFromSelection(scoreReview.value, clips))}>{translations.scoreGenerate}</button>
+            <p>{translations.scoreReviewHint}</p>
+            {!scoreReview.reading && <p className="inline-error" role="alert">{translations.scoreConflict}</p>}
+            <div className="score-review-actions">
+              <button className="text-button" type="button" aria-pressed={lastFirst} onClick={() => setLastFirst((value) => !value)}>{translations.scoreReverse}</button>
+              <label><input type="checkbox" checked={showScore} onChange={(event) => setShowScore(event.currentTarget.checked)} /> {translations.showScore}</label>
+              {Object.keys(scoreReview.value.outcomes ?? {}).length > 0 && <button className="text-button" type="button" onClick={() => scoreReview.onChange({ ...scoreReview.value, outcomes: {} })}>{translations.scoreReset}</button>}
+            </div>
+          </div>}
           {flaggedCount > 0 && (
             <div className="review-flag-tools">
               <span>{interpolate(translations.flaggedCount, { count: flaggedCount })}</span>
@@ -321,6 +368,7 @@ export function CustomCutPage({
             <div className="custom-list-selection"><strong>{selectedCount} / {clips.length}</strong><span>{translations.rally}</span></div>
             <div className="custom-list-actions"><button className="text-button" type="button" onClick={() => onToggleAll(true)}>{translations.selectAll}</button><button className="text-button" type="button" onClick={() => onToggleAll(false)}>{translations.clearAll}</button></div>
           </div>
+          </div>
           <div className="custom-rally-scroll-shell">
             <div ref={rallyScrollRef} id="custom-rally-scroll" className="table-scroll">
               <table ref={rallyTableRef} className="custom-rally-table"><tbody>{shownClips.map((clip) => (
@@ -335,6 +383,12 @@ export function CustomCutPage({
                       <span className="rally-checkbox-control" aria-hidden="true" />
                     </label>
                   </td>
+                  <td className="custom-rally-favorite" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === ' ' || event.key === 'Enter') event.stopPropagation(); }}>
+                    <button type="button" className="favorite-toggle" aria-pressed={!!clip.favorite}
+                      aria-label={`${clip.favorite ? translations.unfavoriteClip : translations.favoriteClip} ${translations.rally} ${clip.rallyIndex}`}
+                      title={`${clip.favorite ? translations.unfavoriteClip : translations.favoriteClip} · F`}
+                      onClick={() => toggleFavorite(clip.clipId)}><span aria-hidden="true">{clip.favorite ? '★' : '☆'}</span></button>
+                  </td>
                   <td colSpan={3}>
                     <div className="custom-rally-meta"><strong>{translations.rally} {clip.rallyIndex}</strong>{flags?.get(clip.clipId) && <em className={`clip-flag clip-flag-${flags.get(clip.clipId)}`}>{flags.get(clip.clipId) === 'not-point' ? translations.flagNotPoint : translations.flagCheck}</em>}<span title={clip.bounceCount === null ? translations.manualBounceUnavailable : undefined}>{translations.strokes} {clip.bounceCount ?? '—'}</span></div>
                     {!clip.selected && clip.source === 'detected' && onReasonChange && (
@@ -348,6 +402,21 @@ export function CustomCutPage({
                       </label>
                     )}
                     <div className="custom-rally-times"><span>{formatCustomClipTime(clip.start)}</span><div className="custom-rally-duration"><strong>{formatCustomClipDuration(clip.start, clip.end)}</strong><i /></div><span>{formatCustomClipTime(clip.end)}</span></div>
+                    {scoreReview && <RallyScoreEditor clip={clip} reading={readings.get(clip.clipId)} value={scoreReview.value} onChange={scoreReview.onChange} translations={translations} />}
+                    {nextClipById.get(clip.clipId) && (
+                      <button type="button" className="text-button join-rally-button"
+                        disabled={!clip.selected || !nextClipById.get(clip.clipId)?.selected}
+                        aria-label={interpolate(translations.joinRallies, { first: clip.rallyIndex, second: nextClipById.get(clip.clipId)!.rallyIndex })}
+                        title={translations.joinRalliesHint}
+                        onKeyDown={(event) => event.stopPropagation()}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          const id = manualClipId();
+                          if (!id) return;
+                          const joined = joinCustomClipWithNext(clips, clip.clipId, id, analysis.bounce_times_seconds);
+                          if (joined) onClipsChange(joined);
+                        }}>{translations.joinWithNext}</button>
+                    )}
                   </td>
                 </tr>
               ))}</tbody></table>
@@ -359,6 +428,7 @@ export function CustomCutPage({
         <div className="custom-workspace-right">
           <div className="custom-monitor-slot"><div className="custom-monitor">
             <video ref={videoRef} src={video.mediaUrl} controls={false} preload="metadata" playsInline tabIndex={0} aria-label={translations.togglePlayback} onClick={togglePlayback} onKeyDown={handleVideoKeyDown} onLoadedMetadata={(event) => { event.currentTarget.currentTime = 0; setCurrentTime(0); }} onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)} onSeeked={(event) => setCurrentTime(event.currentTarget.currentTime)} />
+            {scoreReview && showScore && <ReviewScoreOverlay board={currentBoard} names={scoreReview.value.names} width={analysis.video.width} height={analysis.video.height} />}
           </div></div>
 
           <CustomTimeline clips={clips} duration={analysis.video.duration_seconds} fps={analysis.video.fps} currentTime={currentTime} timelineLabel={translations.timeline} resizeStartLabel={translations.resizeStart} resizeEndLabel={translations.resizeEnd} toolMode={toolMode} onSeek={seek} onPlayClip={playClip} onAddAt={addManualAt} onAddRange={addManualRange} pendingMark={pendingMark} zoomLabels={{ zoomIn: translations.zoomIn, zoomOut: translations.zoomOut, fit: translations.zoomFit }} onDeleteClip={(clipId) => onClipsChange(deleteCustomClip(clips, clipId))} onResize={(clipId, edge, time) => {
@@ -369,7 +439,7 @@ export function CustomCutPage({
           }} />
 
           <div className="custom-timeline-actions">
-            <p className="timeline-shortcuts">{pendingMark === null ? translations.markHint : translations.markPending}</p>
+            <p className="timeline-shortcuts">{pendingMark === null ? translations.markHint : translations.markPending} {translations.favoriteHint}</p>
             <div className="playback-rate-buttons" role="group" aria-label={translations.playbackSpeed}>
               {PLAYBACK_RATES.map((rate) => (
                 <button key={rate} className={`playback-rate${playbackRate === rate ? ' is-active' : ''}`} type="button" aria-pressed={playbackRate === rate} title={interpolate(translations.playbackSpeedKey, { key: rate })} onClick={() => setPlaybackRate(rate)}>{rate}×</button>
@@ -392,7 +462,7 @@ export function CustomCutPage({
                   <span className="export-checkbox-text">{translations.exportPremiereXml}</span>
                 </label>
               </div>
-              <button className="primary floating-launch-start" type="button" disabled={!selectedCount || (!outputs.premiere_xml && !outputs.rally_videos && !mediaAvailable)} onPointerEnter={() => { cancelExportClose(); setExportOptionsOpen(true); }} onFocus={() => { cancelExportClose(); setExportOptionsOpen(true); }} onClick={() => onExport({ combined_video: !outputs.rally_videos && !outputs.premiere_xml, rally_videos: outputs.rally_videos, premiere_xml: outputs.premiere_xml })}>{translations.startCutting}</button>
+              <button className="primary floating-launch-start" type="button" disabled={!selectedCount || (!outputs.premiere_xml && !outputs.rally_videos && !mediaAvailable)} onPointerEnter={() => { cancelExportClose(); setExportOptionsOpen(true); }} onFocus={() => { cancelExportClose(); setExportOptionsOpen(true); }} onClick={() => onExport({ combined_video: outputs.rally_videos || !outputs.premiere_xml, rally_videos: outputs.rally_videos, premiere_xml: outputs.premiere_xml })}>{translations.startCutting}</button>
             </div>
           </div>
         </div>

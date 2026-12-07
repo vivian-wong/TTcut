@@ -53,7 +53,7 @@ def main() -> int:
     value = meta["calibration"]
     calibration = TableCalibration.from_points(
         value["video_width"], value["video_height"], value["points"])
-    geometry = resolve_net_geometry(calibration)
+    geometry = resolve_net_geometry(calibration, meta.get("table_analysis"))
     truth, truth_meta = io.load_intervals(args.gt)
     duration = float(truth_meta.get("source_duration_seconds") or meta["duration_seconds"])
     print(f"{len(truth)} ground-truth rallies, {sum(b - a for a, b in truth):.0f}s; "

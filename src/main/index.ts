@@ -46,6 +46,11 @@ import { getUpdater } from './updater';
 import { runInstallerMigrationRequest } from './installer-migration';
 import { requestSystemShutdown } from './system-power';
 
+// Keep existing settings, history and runtime assets across the display-name change.
+app.setPath('userData', path.resolve(app.commandLine.getSwitchValue('user-data-dir')
+  || path.join(app.getPath('appData'), 'ttcut')));
+app.setName("Vivian's TT Cutting Tool");
+
 const installerMigrationIndex = process.argv.indexOf('--installer-migrate-components');
 const installerMigrationRequest = installerMigrationIndex >= 0 ? process.argv[installerMigrationIndex + 1] : null;
 
@@ -124,9 +129,9 @@ function registerIpc(): void {
       return startComponentImport(currentWindow(), filePaths);
     }
     const result = await dialog.showOpenDialog(currentWindow(), {
-      title: 'Import TTcut components',
+      title: 'Import video processing components',
       properties: ['openFile', 'multiSelections'],
-      filters: [{ name: 'TTcut component files', extensions: ['zip', 'part001', 'part002', 'part003'] }],
+      filters: [{ name: 'Video processing component files', extensions: ['zip', 'part001', 'part002', 'part003'] }],
     });
     if (result.canceled || result.filePaths.length === 0) return null;
     return startComponentImport(currentWindow(), result.filePaths);
@@ -384,9 +389,10 @@ async function createWindow(): Promise<void> {
     minWidth: 840,
     minHeight: 520,
     show: false,
-    frame: false,
+    frame: process.platform === 'darwin',
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 18, y: 14 } } : {}),
     backgroundColor: '#FFFFFF',
-    title: 'TTcut',
+    title: "Vivian's TT Cutting Tool",
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -408,7 +414,10 @@ async function createWindow(): Promise<void> {
     }
   });
   mainWindow.on('closed', () => { mainWindow = null; });
-  mainWindow.once('ready-to-show', () => mainWindow?.show());
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.maximize();
+    mainWindow?.show();
+  });
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) await mainWindow.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
   else await mainWindow.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
 }

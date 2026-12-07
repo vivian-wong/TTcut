@@ -353,6 +353,7 @@ export const workerEventSchema = z.discriminatedUnion('type', [
 ]);
 
 const customExportSegmentTimingSchema = z.object({
+  favorite: z.boolean().optional(),
   start_time_seconds: finiteNumber.nonnegative(),
   end_time_seconds: finiteNumber.positive(),
 });
@@ -457,8 +458,9 @@ export const exportRequestSchema = z.object({
   if (!outputs.combined_video && !outputs.rally_videos && !outputs.premiere_xml) {
     context.addIssue({ code: 'custom', message: 'At least one export output is required', path: ['outputs'] });
   }
-  if (outputs.combined_video && (outputs.rally_videos || outputs.premiere_xml)) {
-    context.addIssue({ code: 'custom', message: 'Combined video cannot be requested with custom artifacts', path: ['outputs'] });
+  // With rally videos the combined video is those files joined; with only XML there is nothing to join.
+  if (outputs.combined_video && outputs.premiere_xml && !outputs.rally_videos) {
+    context.addIssue({ code: 'custom', message: 'Combined video with custom artifacts needs rally videos', path: ['outputs'] });
   }
   if (request.selection.mode !== 'custom' && (!outputs.combined_video || outputs.rally_videos || outputs.premiere_xml)) {
     context.addIssue({ code: 'custom', message: 'Custom artifacts require custom selection', path: ['outputs'] });
@@ -620,6 +622,9 @@ export type CustomArtifactExportResult = {
     quantizedForVfr: boolean;
   } | null;
   xmlFailure: CustomArtifactFailure | null;
+  /** Every exported rally joined into one video, in the same folder. */
+  allRalliesVideo?: { outputPath: string } | null;
+  allRalliesFailed?: boolean;
 };
 
 export type ExportResult = CombinedVideoExportResult | CustomArtifactExportResult;

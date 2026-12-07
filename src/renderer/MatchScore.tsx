@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CustomRallyClip } from '../domain/custom-clips';
-import { decodeMatch, formatMatchScore, LOW_CONFIDENCE, parseMatchScore, type ClipEvidence, type GameScore, type MatchReading } from '../domain/match-score';
-import { boardAt, type ScoreSpan } from '../domain/score-timeline';
+import { decodeMatch, formatMatchScore, LOW_CONFIDENCE, parseMatchScore, type ClipEvidence, type ClipReading, type GameScore, type MatchReading, type RallyOutcome } from '../domain/match-score';
+import { boardAt, type ScoreBoard, type ScoreSpan } from '../domain/score-timeline';
 import type { Rally } from '../shared/contracts';
 import { interpolate, type Messages } from './i18n';
 import { drawScoreboard, renderScoreFrames } from './scoreboard';
@@ -11,12 +11,20 @@ export type MatchScoreInput = {
   text: string;
   /** who served the first point, if the operator knows: by name, or by where they stood */
   firstServer?: FirstServerChoice;
+  outcomes?: Record<string, RallyOutcome>;
 };
 export type ClipFlag = 'not-point' | 'check';
 export type FirstServerChoice = 'a' | 'b' | 'near' | 'far';
 const FIRST_SERVER_CHOICES: readonly FirstServerChoice[] = ['a', 'b', 'near', 'far'];
 
 export const EMPTY_MATCH_SCORE: MatchScoreInput = { names: ['', ''], text: '' };
+
+/** Freeze the existing cut decisions as non-points when starting a scoreboard. */
+export function scoreFromSelection(value: MatchScoreInput, clips: readonly CustomRallyClip[]): MatchScoreInput {
+  const outcomes = { ...value.outcomes };
+  for (const clip of clips) if (!clip.selected) outcomes[clip.clipId] = 'extra';
+  return { ...value, outcomes };
+}
 
 export function MatchScoreFields({ value, onChange, translations: t }: {
   value: MatchScoreInput;
@@ -70,6 +78,7 @@ export function decodeClips(
   games: readonly GameScore[] | null,
   firstServer?: FirstServerChoice,
   nearSide?: 0 | 1,
+  outcomes?: Readonly<Record<string, RallyOutcome>>,
 ): MatchReading | null {
   if (!games || !clips.length) return null;
   const hint = firstServer === 'a' || firstServer === 'b'
@@ -77,7 +86,61 @@ export function decodeClips(
     : (firstServer === 'near' || firstServer === 'far') && nearSide !== undefined
       ? { firstServerSide: (firstServer === 'near' ? nearSide : 1 - nearSide) as 0 | 1 }
       : {};
-  return decodeMatch(clips.map((clip) => clipEvidence(clip, rallies)), games, hint);
+  return decodeMatch(clips.map((clip) => ({ ...clipEvidence(clip, rallies),
+    ...(outcomes?.[clip.clipId] ? { outcome: outcomes[clip.clipId]! } : {}),
+  })), games, hint);
+}
+
+export function RallyScoreEditor({ clip, reading, value, onChange, translations: t }: {
+  clip: CustomRallyClip;
+  reading: ClipReading | undefined;
+  value: MatchScoreInput;
+  onChange: (value: MatchScoreInput) => void;
+  translations: Messages;
+}) {
+  const names = [value.names[0] || t.playerA, value.names[1] || t.playerB];
+  const confirmed = value.outcomes?.[clip.clipId];
+  const outcomeName = (outcome: RallyOutcome) => outcome === 'extra' ? t.flagNotPoint
+    : outcome.split('').map((winner) => names[winner === 'a' ? 0 : 1]).join(' → ');
+  const proposed = reading?.kind === 'extra' ? 'extra' : reading?.outcome;
+  return <div className="rally-score-editor" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+    <div className="rally-score-tally">
+      <span>{reading && reading.kind !== 'extra'
+        ? `${t.scoreGame} ${reading.game + 1} · ${reading.scoreBefore.join('–')} → ${reading.scoreAfter.join('–')}`
+        : reading ? t.flagNotPoint : t.scorePending}</span>
+      <small>{confirmed ? t.scoreConfirmed : t.scoreDraft}</small>
+    </div>
+    <label><span>{t.rallyWinner}</span>
+      <select aria-label={`${t.rallyWinner} ${t.rally} ${clip.rallyIndex}`} value={confirmed ?? ''} onChange={(event) => {
+        const outcomes = { ...value.outcomes };
+        const outcome = event.currentTarget.value as RallyOutcome | '';
+        if (outcome) outcomes[clip.clipId] = outcome;
+        else delete outcomes[clip.clipId];
+        onChange({ ...value, outcomes });
+      }}>
+        <option value="">{t.scoreAutomatic}{proposed ? `: ${outcomeName(proposed)}` : ''}</option>
+        <option value="a">{names[0]}</option><option value="b">{names[1]}</option>
+        <option value="extra">{t.flagNotPoint}</option>
+        <optgroup label={t.scoreTwoPoints}>{(['aa', 'ab', 'ba', 'bb'] as const).map((outcome) =>
+          <option key={outcome} value={outcome}>{outcomeName(outcome)}</option>)}</optgroup>
+      </select>
+    </label>
+  </div>;
+}
+
+/** Reuse the export drawing in the source-video review monitor. */
+export function ReviewScoreOverlay({ board, names, width, height }: {
+  board: ScoreBoard | null;
+  names: readonly [string, string]; width: number; height: number;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const context = canvas.current?.getContext('2d');
+    if (!context) return;
+    context.clearRect(0, 0, width, height);
+    if (board) drawScoreboard(context, width, height, board, names);
+  }, [board, names, width, height]);
+  return <canvas ref={canvas} width={width} height={height} className="score-preview-overlay" aria-hidden="true" />;
 }
 
 /** Review flags: what the score says is not a point, else what the analysis is unsure of. */
@@ -93,7 +156,7 @@ export function reviewFlags(
       return;
     }
     const confidence = clip.sourceRallyId ? rallies.get(clip.sourceRallyId)?.confidence : undefined;
-    if (confidence !== undefined && confidence < LOW_CONFIDENCE) flags.set(clip.clipId, 'check');
+    if (reading?.clips[index]?.kind === 'double' || (confidence !== undefined && confidence < LOW_CONFIDENCE)) flags.set(clip.clipId, 'check');
   });
   return flags;
 }

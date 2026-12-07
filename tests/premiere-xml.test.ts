@@ -86,3 +86,15 @@ describe('Premiere XML export', () => {
     expect(output.quantizedForVfr).toBe(true);
   });
 });
+
+it('marks favorites in searchable video and linked audio names without altering timing', () => {
+  const output = buildPremiereXml(metadata(), [{ ...segments[0]!, favorite: true }, segments[1]!], 'Favorites');
+  const doc = new DOMParser().parseFromString(output.xml, 'text/xml');
+  expect(doc.querySelector('parsererror')).toBeNull();
+  expect(doc.querySelector('#video-1 > name')?.textContent).toBe('Rally 001 [Favorite]');
+  expect(doc.querySelector('#audio-1-1 > name')?.textContent).toBe('Rally 001 [Favorite]');
+  expect(doc.querySelector('#audio-1-2 > name')?.textContent).toBe('Rally 001 [Favorite]');
+  expect(doc.querySelector('#video-2 > name')?.textContent).toBe('Rally 002');
+  expect(doc.querySelector('#video-1 > in')?.textContent).toBe('30');
+  expect(doc.querySelector('#video-1 > out')?.textContent).toBe('90');
+});

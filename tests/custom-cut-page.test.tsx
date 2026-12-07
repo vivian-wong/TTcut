@@ -125,3 +125,69 @@ describe('manual timeline tools', () => {
     expect(screen.queryByText(/press M again/)).toBeNull();
   });
 });
+
+it('favorites the clip under the playhead with F and toggles the sidebar star without playback', () => {
+  cleanup();
+  render(<Harness />);
+  const monitor = document.querySelector('video') as HTMLVideoElement;
+  const play = vi.spyOn(monitor, 'play').mockResolvedValue();
+  monitor.currentTime = 3.5;
+  fireEvent.keyDown(window, { key: 'f' });
+  const star = screen.getByRole('button', { name: 'Remove favorite Rally 1' });
+  expect(star).toHaveAttribute('aria-pressed', 'true');
+  expect(document.querySelector('.timeline-clip > span')).toHaveTextContent('★ 1');
+  fireEvent.keyDown(window, { key: 'f', repeat: true });
+  fireEvent.keyDown(window, { key: 'f', ctrlKey: true });
+  expect(star).toHaveAttribute('aria-pressed', 'true');
+  monitor.currentTime = 4; // end is excluded: a gap must not favorite the preceding clip
+  fireEvent.keyDown(window, { key: 'f' });
+  expect(star).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(star);
+  expect(screen.getByRole('button', { name: 'Favorite Rally 1' })).toHaveAttribute('aria-pressed', 'false');
+  expect(play).not.toHaveBeenCalled();
+  play.mockRestore();
+});
+
+it('does not steal F from text entry or toggle an unchecked clip', () => {
+  cleanup();
+  render(<Harness />);
+  const monitor = document.querySelector('video') as HTMLVideoElement;
+  monitor.currentTime = 3;
+  const input = document.createElement('input');
+  document.body.appendChild(input);
+  fireEvent.keyDown(input, { key: 'f' });
+  expect(screen.getByRole('button', { name: 'Favorite Rally 1' })).toHaveAttribute('aria-pressed', 'false');
+  input.remove();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Rally 1' }));
+  fireEvent.keyDown(window, { key: 'F' });
+  expect(screen.getByRole('button', { name: 'Favorite Rally 1' })).toHaveAttribute('aria-pressed', 'false');
+  // The list star is independent of export selection.
+  fireEvent.click(screen.getByRole('button', { name: 'Favorite Rally 1' }));
+  expect(screen.getByRole('button', { name: 'Remove favorite Rally 1' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('checkbox', { name: 'Rally 1' })).not.toBeChecked();
+});
+
+it('joins chronological neighbors even when flagged rallies appear first', () => {
+  cleanup();
+  const clips = [initialClips[0]!, {
+    ...initialClips[0]!, clipId: 'rally_002', sourceRallyId: 'rally_002', rallyIndex: 2,
+    defaultStart: 5, defaultEnd: 6, start: 5, end: 6,
+  }, {
+    ...initialClips[0]!, clipId: 'rally_003', sourceRallyId: 'rally_003', rallyIndex: 3,
+    defaultStart: 7, defaultEnd: 8, start: 7, end: 8,
+  }];
+  const changed = vi.fn();
+  render(<CustomCutPage video={video} analysis={analysis} clips={clips} translations={messages('en')}
+    mediaAvailable onClipsChange={changed} onToggleAll={vi.fn()}
+    flags={new Map([['rally_003', 'check']])}
+    outputs={{ combined_video: true, rally_videos: false, premiere_xml: false }}
+    onOutputsChange={vi.fn()} onExport={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: messages('en').flaggedFirst }));
+  fireEvent.click(screen.getByRole('button', { name: 'Join rallies 1 and 2' }));
+  expect(changed).toHaveBeenCalledOnce();
+  expect(changed.mock.calls[0]![0]).toEqual([
+    expect.objectContaining({ source: 'manual', start: 3, end: 6 }),
+    expect.objectContaining({ clipId: 'rally_003', start: 7, end: 8 }),
+  ]);
+  expect(screen.queryByRole('button', { name: 'Join rallies 3 and 4' })).toBeNull();
+});

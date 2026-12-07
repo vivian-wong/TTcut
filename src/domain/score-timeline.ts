@@ -52,17 +52,53 @@ export function scoreTimeline(
       const change = Math.min(SCORE_CHANGE_SECONDS, duration / 3);
       push(at, at + duration - change, before);
       push(at + duration - change, at + duration, after);
-      // a finished game carries into the next point as 0-0 of the next game
-      current = reading.gamesAfter[0] + reading.gamesAfter[1] > reading.gamesBefore[0] + reading.gamesBefore[1]
-        ? { game: reading.game + 1, games: reading.gamesAfter, score: [0, 0], serverIsA: null }
-        : after;
+      // Keep the final score during non-points; the next game's first point resets it.
+      current = after;
     }
     at += duration;
   });
   return spans;
 }
 
+/** Hold the latest board across source-video gaps, non-points and the final tail.
+ * Compute from time rather than playback history so seeking backward also stays correct.
+ */
+export function sourceBoardAt(
+  clips: readonly { start: number; end: number }[],
+  readings: readonly ClipReading[],
+  time: number,
+): ScoreBoard | null {
+  if (!readings.some((reading) => reading.kind !== 'extra')) return null;
+  let current: ScoreBoard = { game: 0, games: [0, 0], score: [0, 0], serverIsA: null };
+  const ordered = clips.map((clip, index) => ({ clip, reading: readings[index] }))
+    .sort((a, b) => a.clip.start - b.clip.start);
+  for (const { clip, reading } of ordered) {
+    if (time < clip.start) break;
+    if (!reading || reading.kind === 'extra') continue;
+    const change = clip.end - Math.min(SCORE_CHANGE_SECONDS, (clip.end - clip.start) / 3);
+    if (time < change) return {
+      game: reading.game, games: reading.gamesBefore, score: reading.scoreBefore, serverIsA: reading.serverIsA,
+    };
+    current = {
+      game: reading.game, games: reading.gamesAfter, score: reading.scoreAfter, serverIsA: null,
+    };
+  }
+  return current;
+}
+
 export function boardAt(spans: readonly ScoreSpan[], time: number): ScoreBoard | null {
   for (const span of spans) if (time >= span.start && time < span.end) return span.board;
   return spans.at(-1)?.board ?? null;
+}
+
+/** Project a reviewed match onto an export without reassigning omitted points. */
+export function selectedScoreTimeline(
+  reviewed: readonly { clipId: string }[],
+  readings: readonly ClipReading[],
+  exported: readonly { clipId: string; start: number; end: number }[],
+): ScoreSpan[] | null {
+  if (reviewed.length !== readings.length) return null;
+  const byId = new Map(reviewed.map((clip, index) => [clip.clipId, readings[index]!]));
+  const selected = exported.map((clip) => byId.get(clip.clipId));
+  return selected.every((reading) => reading !== undefined) ? scoreTimeline(exported, selected) : null;
 }

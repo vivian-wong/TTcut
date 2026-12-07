@@ -311,10 +311,12 @@ export function buildConcatArgs(
   manifest: string,
   output: string,
   metadata: VideoMetadata,
+  // absolute paths or names with spaces, such as "Rally 001.mp4", need the concat demuxer's safe mode off
+  allowAnyPath = false,
 ): string[] {
   const args = [
     '-hide_banner', '-y',
-    '-f', 'concat', '-safe', '1', '-i', manifest,
+    '-f', 'concat', '-safe', allowAnyPath ? '0' : '1', '-i', manifest,
     '-map', '0:v:0', '-map', '0:a?',
     '-c:v', 'copy',
   ];

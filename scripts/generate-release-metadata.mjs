@@ -79,6 +79,7 @@ if (missingLicenses.length) {
 
 await cp(path.join(root, 'worker', 'LICENSE.tracknet.txt'), path.join(staging, 'licenses', 'tracknet', 'LICENSE.txt'));
 await cp(path.join(root, 'THIRD_PARTY_NOTICES.md'), path.join(staging, 'THIRD_PARTY_NOTICES.md'));
+await cp(path.join(root, 'LICENSE'), path.join(staging, 'LICENSE'));
 components.push({
   type: 'library',
   name: 'TrackNetV3-derived worker source',

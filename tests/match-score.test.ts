@@ -16,6 +16,8 @@ describe('parseMatchScore', () => {
     expect(parseMatchScore('13-10')).toBeNull();
     expect(parseMatchScore('10-8')).toBeNull();
     expect(parseMatchScore('no score')).toBeNull();
+    expect(parseMatchScore('11-7, unfinished')).toBeNull();
+    expect(parseMatchScore('-11-7')).toBeNull();
   });
 
   it('reads the one-number-per-game shorthand, inferring 11 or deuce', () => {
@@ -34,6 +36,38 @@ const elevenLove = Array.from({ length: 11 }, (_, k) => {
 });
 
 describe('decodeMatch', () => {
+  it('honors confirmed winners and redistributes unconfirmed points to retain the final score', () => {
+    const clips: ClipEvidence[] = Array.from({ length: 18 }, () => ({ durationSeconds: 6 }));
+    clips[0]!.outcome = 'b';
+    clips[17]!.outcome = 'a';
+    const reading = decodeMatch(clips, [[11, 7]]);
+    expect((reading?.clips[0] as ScoredClip).scoreAfter).toEqual([0, 1]);
+    expect((reading?.clips[17] as ScoredClip).outcome).toBe('a');
+    expect((reading?.clips[17] as ScoredClip).scoreAfter).toEqual([11, 7]);
+  });
+
+  it('never silently overrides impossible corrections', () => {
+    const clips = elevenLove.map((clip) => ({ ...clip, outcome: 'a' as const }));
+    expect(decodeMatch([{ ...clips[0]!, outcome: 'b' }, ...clips.slice(1)], [[11, 0]])).toBeNull();
+  });
+
+  it('keeps confirmed non-points and merged point order', () => {
+    const clips: ClipEvidence[] = [
+      { durationSeconds: 6, outcome: 'extra' },
+      { durationSeconds: 12, outcome: 'ba' },
+      ...Array.from({ length: 10 }, () => ({ durationSeconds: 6, outcome: 'a' as const })),
+    ];
+    const reading = decodeMatch(clips, [[11, 1]]);
+    expect(reading?.clips[0]?.kind).toBe('extra');
+    expect(reading?.clips[1]).toMatchObject({ kind: 'double', outcome: 'ba', scoreAfter: [1, 1] });
+    expect((reading?.clips.at(-1) as ScoredClip).scoreAfter).toEqual([11, 1]);
+  });
+
+  it('rejects invalid public decoder input', () => {
+    expect(decodeMatch(elevenLove, [])).toBeNull();
+    expect(decodeMatch(elevenLove, [[11, 10]])).toBeNull();
+    expect(decodeMatch(elevenLove, [[NaN, 0]])).toBeNull();
+  });
   it('reproduces the recorded score from clean evidence', () => {
     const reading = decodeMatch(elevenLove, [[11, 0]]);
     expect(reading?.extras).toBe(0);
@@ -48,6 +82,15 @@ describe('decodeMatch', () => {
     const reading = decodeMatch(clips, [[11, 0]]);
     expect(reading?.extras).toBe(1);
     expect(reading?.clips[5]?.kind).toBe('extra');
+  });
+
+  it('reads warm-up before the first point as not points, however point-like it looks', () => {
+    // the first six clips repeat the opening points' evidence exactly
+    const warmUp = elevenLove.slice(0, 6);
+    const reading = decodeMatch([...warmUp, ...elevenLove], [[11, 0]]);
+    expect(reading?.clips.slice(0, 6).every((clip) => clip.kind === 'extra')).toBe(true);
+    expect((reading?.clips[6] as ScoredClip).scoreAfter).toEqual([1, 0]);
+    expect((reading?.clips.at(-1) as ScoredClip).scoreAfter).toEqual([11, 0]);
   });
 
   it('reads one clip as two points when the cutter merged them', () => {

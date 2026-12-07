@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { access, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -16,8 +16,8 @@ const channel = version.includes('-') ? 'beta' : 'latest';
 const runtimeRoot = path.join(root, '.runtime', 'macos');
 const iconset = path.join(runtimeRoot, 'ttcut.iconset');
 const generatedIcon = path.join(runtimeRoot, 'ttcut.icns');
-const packaged = path.join(root, `out/TTcut-darwin-${arch}`);
-const appBundle = path.join(packaged, 'TTcut.app');
+const packaged = path.join(root, `out/Vivian's TT Cutting Tool-darwin-${arch}`);
+const appBundle = path.join(packaged, "Vivian's TT Cutting Tool.app");
 const builderOutput = path.join(root, 'out', 'make');
 
 if (process.platform !== 'darwin') throw new Error('The macOS distributable must be built on macOS.');
@@ -50,7 +50,7 @@ async function makeIcon() {
     if (!await fileExists(resolved)) throw new Error(`TTCUT_MAC_ICON does not exist: ${resolved}`);
     return resolved;
   }
-  const source = path.join(root, 'public', 'ttcut-icon.png');
+  const source = path.join(root, 'public', 'vivian-tool-icon.png');
   if (!await fileExists(source)) throw new Error(`macOS icon source is missing: ${source}`);
   await rm(iconset, { recursive: true, force: true });
   await rm(generatedIcon, { force: true });
@@ -94,11 +94,12 @@ process.env.TTCUT_MAC_ICON = icon;
 
 await run(process.execPath, ['scripts/verify-model-assets.mjs']);
 await run(process.execPath, ['scripts/stage-worker.mjs']);
+await run(process.execPath, ['scripts/build-pose-extractor.mjs']);
 await run(process.execPath, ['scripts/generate-release-metadata.mjs']);
 
 const { api } = await import('@electron-forge/core');
 await api.package({ dir: root, platform: 'darwin', arch, interactive: false });
-if (!await fileExists(path.join(appBundle, 'Contents', 'MacOS', 'TTcut'))) {
+if (!await fileExists(path.join(appBundle, 'Contents', 'MacOS', "Vivian's TT Cutting Tool"))) {
   throw new Error(`Packaged macOS application is missing: ${appBundle}`);
 }
 
@@ -112,6 +113,16 @@ await writeFile(updateConfig, [
   '',
 ].join('\n'), 'utf8');
 
+// The updater configuration is written after Forge packaging. Seal the final
+// resources, rather than shipping Electron's now-invalid original signature.
+if (process.env.TTCUT_MAC_SIGNING_IDENTITY) {
+  const { signAsync } = await import('@electron/osx-sign');
+  await signAsync({ app: appBundle, identity: process.env.TTCUT_MAC_SIGNING_IDENTITY, platform: 'darwin' });
+} else {
+  await execFileAsync('codesign', ['--force', '--deep', '--sign', '-', appBundle]);
+}
+await execFileAsync('codesign', ['--verify', '--deep', '--strict', appBundle]);
+
 const builderCli = require.resolve('electron-builder/out/cli/cli.js');
 const environment = { ...process.env };
 if (!process.env.TTCUT_MAC_SIGNING_IDENTITY) environment.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
@@ -124,10 +135,12 @@ await run(process.execPath, [
   '--config', path.join(root, 'electron-builder.config.cjs'),
 ], { env: environment });
 
-const artifacts = (await readdir(builderOutput)).filter((name) => /\.(dmg|zip|yml)$/i.test(name)).sort();
-if (!artifacts.some((name) => name.endsWith('.dmg'))) throw new Error('The macOS DMG artifact is missing.');
-if (!artifacts.some((name) => name.endsWith('.zip'))) throw new Error('The macOS ZIP artifact is missing.');
-if (!artifacts.some((name) => name === 'latest-mac.yml' || name === 'beta-mac.yml')) {
-  throw new Error('The macOS updater metadata is missing.');
+const artifacts = [
+  `Vivian-TT-Cutting-Tool-${version}-${arch}.dmg`,
+  `Vivian-TT-Cutting-Tool-${version}-${arch}.zip`,
+  `${channel}-mac.yml`,
+];
+for (const artifact of artifacts) {
+  if (!await fileExists(path.join(builderOutput, artifact))) throw new Error(`The macOS artifact is missing: ${artifact}`);
 }
 for (const artifact of artifacts) console.log(`Created macOS artifact: ${path.join(builderOutput, artifact)}`);

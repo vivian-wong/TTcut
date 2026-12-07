@@ -16,10 +16,12 @@ const config: ForgeConfig = {
     asar: true,
     appBundleId: 'com.weiye.ttcut',
     appCategoryType: 'public.app-category.sports',
+    // The pinned arm64 Python wheels require macOS 14.
+    extendInfo: { LSMinimumSystemVersion: '14.0' },
     // Electron Packager accepts PNG during development; release builds may
     // provide TTCUT_MAC_ICON when a signed .icns asset is available.
-    icon: path.resolve(process.env.TTCUT_MAC_ICON?.trim() || 'public/ttcut-icon.png'),
-    executableName: 'TTcut',
+    icon: path.resolve(process.env.TTCUT_MAC_ICON?.trim() || 'public/vivian-tool-icon.png'),
+    executableName: "Vivian's TT Cutting Tool",
     ignore: ignoreUnbuiltSource,
     extraResource: ['.runtime/worker', '.runtime/release-metadata', '.runtime/pose', 'resources'],
     ...(process.env.TTCUT_MAC_SIGNING_IDENTITY ? {
@@ -31,7 +33,7 @@ const config: ForgeConfig = {
   },
   rebuildConfig: {},
   makers: [
-    new MakerDMG({ name: 'TTcut' }),
+    new MakerDMG({ name: "Vivian's TT Cutting Tool" }),
     new MakerZIP({}, ['darwin']),
   ],
   plugins: [

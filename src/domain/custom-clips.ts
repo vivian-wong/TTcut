@@ -17,6 +17,7 @@ export type CustomRallyClip = {
   source: CustomClipSource;
   sourceRallyId: string | null;
   rallyIndex: number;
+  favorite?: boolean;
   bounceCount: number | null;
   defaultStart: number;
   defaultEnd: number;
@@ -32,6 +33,7 @@ export type ValidatedCustomExportSegment = CutGroup & {
   source: CustomClipSource;
   sourceRallyId: string | null;
   rallyIndex: number;
+  favorite?: boolean;
 };
 
 export class InvalidCustomSegmentsError extends Error {
@@ -293,6 +295,38 @@ export function setCustomClipSelected(
   return next.map((candidate) => rebuilt.get(candidate.clipId) ?? candidate);
 }
 
+/** Repair a split rally, retaining the footage between its two pieces. */
+export function joinCustomClipWithNext(
+  clips: readonly CustomRallyClip[],
+  clipId: string,
+  joinedClipId: string,
+  bounceTimesSeconds?: readonly number[],
+): CustomRallyClip[] | null {
+  const ordered = [...clips].sort(compareClips);
+  const index = ordered.findIndex((clip) => clip.clipId === clipId);
+  const left = ordered[index];
+  const right = ordered[index + 1];
+  if (!left?.selected || !right?.selected || !joinedClipId || clips.some((clip) => clip.clipId === joinedClipId)) return null;
+  const start = Math.min(left.start, right.start);
+  const end = Math.max(left.end, right.end);
+  const remaining = ordered.filter((clip) => clip.clipId !== left.clipId && clip.clipId !== right.clipId);
+  if (remaining.some((clip) => clip.start < end - EPSILON && start < clip.end - EPSILON)) return null;
+  // A joined rally is a manual correction, not either original detected rally.
+  return reindexCustomClips([...remaining, {
+    clipId: joinedClipId,
+    source: 'manual',
+    sourceRallyId: null,
+    rallyIndex: 0,
+    favorite: Boolean(left.favorite || right.favorite),
+    bounceCount: calculateManualBounceCount(start, end, bounceTimesSeconds),
+    defaultStart: start,
+    defaultEnd: end,
+    start,
+    end,
+    selected: true,
+  }]);
+}
+
 export function deleteCustomClip(clips: readonly CustomRallyClip[], clipId: string): CustomRallyClip[] {
   return reindexCustomClips(clips.filter((clip) => clip.clipId !== clipId));
 }
@@ -302,6 +336,7 @@ export function customExportSegments(clips: readonly CustomRallyClip[]): CustomE
     const timing = {
       clip_id: clip.clipId,
       display_index: clip.rallyIndex,
+      ...(clip.favorite ? { favorite: true } : {}),
       start_time_seconds: clip.start,
       end_time_seconds: clip.end,
     };
@@ -316,6 +351,7 @@ type NormalizedCustomExportSegment = {
   source: CustomClipSource;
   sourceRallyId: string | null;
   rallyIndex: number;
+  favorite?: boolean;
   start: number;
   end: number;
 };
@@ -335,6 +371,7 @@ function normalizeCustomExportSegment(
       rallyIndex: rally.index,
       start: segment.start_time_seconds,
       end: segment.end_time_seconds,
+      ...(segment.favorite ? { favorite: true } : {}),
     };
   }
   if (segment.source === 'manual') {
@@ -345,6 +382,7 @@ function normalizeCustomExportSegment(
       rallyIndex: segment.display_index,
       start: segment.start_time_seconds,
       end: segment.end_time_seconds,
+      ...(segment.favorite ? { favorite: true } : {}),
     };
   }
   if (!rallies.has(segment.rally_id)) throw new InvalidCustomSegmentsError();
@@ -355,6 +393,7 @@ function normalizeCustomExportSegment(
     rallyIndex: segment.display_index,
     start: segment.start_time_seconds,
     end: segment.end_time_seconds,
+    ...(segment.favorite ? { favorite: true } : {}),
   };
 }
 
@@ -389,6 +428,7 @@ export function validateCustomExportSegments(
       source: segment.source,
       sourceRallyId: segment.sourceRallyId,
       rallyIndex: segment.rallyIndex,
+      ...(segment.favorite ? { favorite: true } : {}),
       rallyIds: [segment.clipId],
       rawStart: segment.start,
       rawEnd: segment.end,

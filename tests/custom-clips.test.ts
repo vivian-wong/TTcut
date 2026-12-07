@@ -5,6 +5,7 @@ import {
   createManualCustomClip,
   customExportSegments,
   deleteCustomClip,
+  joinCustomClipWithNext,
   InvalidCustomSegmentsError,
   resizeCustomClip,
   setCustomClipSelected,
@@ -118,7 +119,9 @@ describe('custom export validation', () => {
     const base = { analysis_id: '11111111-1111-4111-8111-111111111111', selection: { mode: 'custom' as const, segments: [{ rally_id: 'rally_001', start_time_seconds: 8, end_time_seconds: 14 }] }, destination: 'source' as const };
     expect(exportRequestSchema.safeParse(base).success).toBe(true);
     expect(exportRequestSchema.safeParse({ ...base, outputs: { combined_video: false, rally_videos: true, premiere_xml: true } }).success).toBe(true);
-    expect(exportRequestSchema.safeParse({ ...base, outputs: { combined_video: true, rally_videos: true, premiere_xml: false } }).success).toBe(false);
+    // rally videos plus one video of them all
+    expect(exportRequestSchema.safeParse({ ...base, outputs: { combined_video: true, rally_videos: true, premiere_xml: false } }).success).toBe(true);
+    expect(exportRequestSchema.safeParse({ ...base, outputs: { combined_video: true, rally_videos: false, premiere_xml: true } }).success).toBe(false);
     expect(exportRequestSchema.safeParse({ ...base, outputs: { combined_video: false, rally_videos: false, premiere_xml: false } }).success).toBe(false);
   });
 
@@ -154,5 +157,50 @@ describe('createManualCustomClipRange', () => {
     expect(across?.find((c) => c.clipId === 'manual_2')).toMatchObject({ start: 6, end: 10 });
     expect(createManualCustomClipRange(existing, 'manual_3', 12, 20, 60, [])).toBeNull();
     expect(createManualCustomClipRange(existing, 'manual_4', 5, 5.1, 60, [])).toBeNull();
+  });
+});
+
+it('preserves favorites through resizing, selection changes, IPC validation and export', () => {
+  const result = analysis();
+  let clips = createCustomClipDraft(result.rallies, 0, 0, 30, 30);
+  clips = clips.map((clip, i) => ({ ...clip, favorite: i === 0 }));
+  clips = resizeCustomClip(clips, clips[0]!.clipId, 'start', 9, 30, 30);
+  clips = setCustomClipSelected(clips, clips[0]!.clipId, false, 30, 30);
+  expect(customExportSegments(clips)).toHaveLength(1);
+  clips = setCustomClipSelected(clips, clips[0]!.clipId, true, 30, 30);
+  const selection = cutSelectionSchema.parse({ mode: 'custom', segments: customExportSegments(clips) });
+  if (selection.mode !== 'custom') throw new Error('wrong mode');
+  expect(validateCustomExportSegments(result, selection.segments)[0]).toMatchObject({ favorite: true, start: 9 });
+});
+
+describe('joining split rallies', () => {
+  it('restores the gap, retains favorites and exports one manually corrected rally', () => {
+    const result = analysis([rally('a', 1, 2, 4), rally('b', 2, 5, 8), rally('c', 3, 12, 15)]);
+    const clips = createCustomClipDraft(result.rallies, 0, 0, 30, 30);
+    clips[1]!.favorite = true;
+    const joined = joinCustomClipWithNext(clips, 'a', 'manual_joined', [2.5, 4.5, 6, 8])!;
+    expect(joined).toHaveLength(2);
+    expect(joined[0]).toMatchObject({ start: 2, end: 8, defaultStart: 2, defaultEnd: 8,
+      source: 'manual', sourceRallyId: null, favorite: true, bounceCount: 3, selected: true });
+    expect(joined[1]!.rallyIndex).toBe(2);
+    expect(clips).toHaveLength(3);
+    expect(clips[0]!.end).toBe(4);
+    const exported = validateCustomExportSegments(result, customExportSegments(joined));
+    expect(exported[0]).toMatchObject({ start: 2, end: 8, source: 'manual' });
+  });
+
+  it('does not skip unchecked neighbors or join the final clip', () => {
+    const clips = createCustomClipDraft(analysis().rallies, 0, 0, 30, 30);
+    expect(joinCustomClipWithNext(clips, clips[1]!.clipId, 'manual_joined')).toBeNull();
+    clips[1]!.selected = false;
+    expect(joinCustomClipWithNext(clips, clips[0]!.clipId, 'manual_joined')).toBeNull();
+  });
+
+  it('supports repeated joins and leaves the bounce count unknown without timestamps', () => {
+    const clips = createCustomClipDraft([rally('a', 1, 1, 3), rally('b', 2, 4, 6), rally('c', 3, 7, 9)], 0, 0, 30, 30);
+    const first = joinCustomClipWithNext(clips, 'a', 'manual_first')!;
+    const joined = joinCustomClipWithNext(first, 'manual_first', 'manual_second')!;
+    expect(joined).toHaveLength(1);
+    expect(joined[0]).toMatchObject({ start: 1, end: clips[2]!.end, bounceCount: null });
   });
 });

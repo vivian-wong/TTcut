@@ -24,12 +24,14 @@ export const reviewDraftSchema = z.object({
     start: seconds,
     end: seconds,
     selected: z.boolean(),
+    favorite: z.boolean().optional(),
   }).strict()).max(5000),
   reasons: z.array(z.tuple([z.string().min(1).max(80), z.enum(['handed_back', 'let', 'other'])])).max(5000),
   match_score: z.object({
     names: z.tuple([z.string().max(64), z.string().max(64)]),
     text: z.string().max(200),
     firstServer: z.enum(['a', 'b', 'near', 'far']).optional(),
+    outcomes: z.record(z.string().min(1).max(80), z.enum(['a', 'b', 'extra', 'aa', 'ab', 'ba', 'bb'])).optional(),
   }).strict(),
 }).strict();
 

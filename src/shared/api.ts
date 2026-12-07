@@ -151,5 +151,5 @@ export type ReviewDraft = {
   saved_at: string;
   clips: import('../domain/custom-clips').CustomRallyClip[];
   reasons: [string, import('../domain/review-labels').RemovalReason][];
-  match_score: { names: [string, string]; text: string; firstServer?: 'a' | 'b' | 'near' | 'far' | undefined };
+  match_score: { names: [string, string]; text: string; firstServer?: 'a' | 'b' | 'near' | 'far' | undefined; outcomes?: Record<string, import('../domain/match-score').RallyOutcome> };
 };

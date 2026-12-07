@@ -19,6 +19,14 @@ beforeAll(async () => { root = await mkdtemp(path.join(tmpdir(), 'ttcut-drafts-'
 afterAll(async () => { await rm(root, { recursive: true, force: true }); });
 
 describe('review drafts', () => {
+  it('restores winner corrections by stable clip id and rejects invalid outcomes', async () => {
+    const edited = { ...draft, match_score: { ...draft.match_score, outcomes: { rally_001: 'ba' as const } } };
+    await drafts.saveReviewDraft(drafts.reviewDraftSchema.parse(edited) as never);
+    expect(await drafts.loadReviewDraft(id)).toEqual(edited);
+    expect(drafts.reviewDraftSchema.safeParse({ ...draft,
+      match_score: { ...draft.match_score, outcomes: { rally_001: 'unknown' } },
+    }).success).toBe(false);
+  });
   it('round-trips, and is gone once deleted', async () => {
     await drafts.saveReviewDraft(drafts.reviewDraftSchema.parse(draft) as never);
     expect(await drafts.loadReviewDraft(id)).toEqual(draft);
@@ -30,4 +38,10 @@ describe('review drafts', () => {
     await expect(drafts.saveReviewDraft({ ...draft, analysis_id: '../../evil' } as never)).rejects.toThrow('INVALID_REQUEST');
     expect(await drafts.loadReviewDraft('../x')).toBeNull();
   });
+});
+
+it('saves favorites and restores them from review history', async () => {
+  const favoriteDraft = { ...draft, clips: draft.clips.map((clip) => ({ ...clip, favorite: true })) };
+  await drafts.saveReviewDraft(drafts.reviewDraftSchema.parse(favoriteDraft) as never);
+  expect(await drafts.loadReviewDraft(id)).toEqual(favoriteDraft);
 });

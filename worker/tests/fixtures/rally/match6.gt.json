@@ -1,0 +1,237 @@
+{
+  "annotation_sha256": "9592a70cf2f7b452c10eb3b6c9c6f7dc0eabc2e8641d61d67514d262733afe83",
+  "source": "2884946751-852895846-c65a2d31-ea65-4de2-b08d-b5c1639d9ae8.mp4",
+  "source_fps": 30.0,
+  "source_duration_seconds": 1196.8666666666666,
+  "rallies": [
+    {
+      "rally_start_seconds": 139.16666666666666,
+      "rally_end_seconds": 154.7
+    },
+    {
+      "rally_start_seconds": 169.5,
+      "rally_end_seconds": 175.86666666666667
+    },
+    {
+      "rally_start_seconds": 188.6,
+      "rally_end_seconds": 200.73333333333332
+    },
+    {
+      "rally_start_seconds": 204.46666666666667,
+      "rally_end_seconds": 215.53333333333333
+    },
+    {
+      "rally_start_seconds": 217.96666666666667,
+      "rally_end_seconds": 231.13333333333333
+    },
+    {
+      "rally_start_seconds": 240.33333333333334,
+      "rally_end_seconds": 251.66666666666666
+    },
+    {
+      "rally_start_seconds": 258.0,
+      "rally_end_seconds": 270.3333333333333
+    },
+    {
+      "rally_start_seconds": 274.6,
+      "rally_end_seconds": 286.4
+    },
+    {
+      "rally_start_seconds": 292.26666666666665,
+      "rally_end_seconds": 300.0
+    },
+    {
+      "rally_start_seconds": 308.8666666666667,
+      "rally_end_seconds": 319.4
+    },
+    {
+      "rally_start_seconds": 325.2,
+      "rally_end_seconds": 336.9
+    },
+    {
+      "rally_start_seconds": 344.7,
+      "rally_end_seconds": 350.9
+    },
+    {
+      "rally_start_seconds": 354.46666666666664,
+      "rally_end_seconds": 362.03333333333336
+    },
+    {
+      "rally_start_seconds": 371.0,
+      "rally_end_seconds": 374.73333333333335
+    },
+    {
+      "rally_start_seconds": 378.3333333333333,
+      "rally_end_seconds": 384.93333333333334
+    },
+    {
+      "rally_start_seconds": 389.4,
+      "rally_end_seconds": 394.96666666666664
+    },
+    {
+      "rally_start_seconds": 448.96666666666664,
+      "rally_end_seconds": 453.9
+    },
+    {
+      "rally_start_seconds": 457.2,
+      "rally_end_seconds": 463.56666666666666
+    },
+    {
+      "rally_start_seconds": 465.23333333333335,
+      "rally_end_seconds": 477.06666666666666
+    },
+    {
+      "rally_start_seconds": 503.0,
+      "rally_end_seconds": 513.4333333333333
+    },
+    {
+      "rally_start_seconds": 516.7333333333333,
+      "rally_end_seconds": 522.6333333333333
+    },
+    {
+      "rally_start_seconds": 531.9333333333333,
+      "rally_end_seconds": 542.7333333333333
+    },
+    {
+      "rally_start_seconds": 547.1333333333333,
+      "rally_end_seconds": 553.0333333333333
+    },
+    {
+      "rally_start_seconds": 558.2,
+      "rally_end_seconds": 575.8666666666667
+    },
+    {
+      "rally_start_seconds": 583.3,
+      "rally_end_seconds": 592.7333333333333
+    },
+    {
+      "rally_start_seconds": 598.3333333333334,
+      "rally_end_seconds": 606.3666666666667
+    },
+    {
+      "rally_start_seconds": 611.1333333333333,
+      "rally_end_seconds": 624.6666666666666
+    },
+    {
+      "rally_start_seconds": 625.8666666666667,
+      "rally_end_seconds": 635.6666666666666
+    },
+    {
+      "rally_start_seconds": 639.6333333333333,
+      "rally_end_seconds": 644.2666666666667
+    },
+    {
+      "rally_start_seconds": 658.2,
+      "rally_end_seconds": 664.4
+    },
+    {
+      "rally_start_seconds": 670.1666666666666,
+      "rally_end_seconds": 681.7666666666667
+    },
+    {
+      "rally_start_seconds": 684.4,
+      "rally_end_seconds": 687.4666666666667
+    },
+    {
+      "rally_start_seconds": 691.0,
+      "rally_end_seconds": 701.4333333333333
+    },
+    {
+      "rally_start_seconds": 716.3333333333334,
+      "rally_end_seconds": 729.5333333333333
+    },
+    {
+      "rally_start_seconds": 734.5,
+      "rally_end_seconds": 743.0
+    },
+    {
+      "rally_start_seconds": 754.8,
+      "rally_end_seconds": 764.6666666666666
+    },
+    {
+      "rally_start_seconds": 769.9,
+      "rally_end_seconds": 772.4
+    },
+    {
+      "rally_start_seconds": 865.1666666666666,
+      "rally_end_seconds": 876.5333333333333
+    },
+    {
+      "rally_start_seconds": 880.7666666666667,
+      "rally_end_seconds": 887.1666666666666
+    },
+    {
+      "rally_start_seconds": 892.1666666666666,
+      "rally_end_seconds": 899.5333333333333
+    },
+    {
+      "rally_start_seconds": 907.5666666666667,
+      "rally_end_seconds": 914.3666666666667
+    },
+    {
+      "rally_start_seconds": 916.8666666666667,
+      "rally_end_seconds": 934.1666666666666
+    },
+    {
+      "rally_start_seconds": 936.6333333333333,
+      "rally_end_seconds": 945.5666666666667
+    },
+    {
+      "rally_start_seconds": 951.8333333333334,
+      "rally_end_seconds": 962.9
+    },
+    {
+      "rally_start_seconds": 968.1333333333333,
+      "rally_end_seconds": 975.0666666666667
+    },
+    {
+      "rally_start_seconds": 981.2666666666667,
+      "rally_end_seconds": 993.3666666666667
+    },
+    {
+      "rally_start_seconds": 1001.5333333333333,
+      "rally_end_seconds": 1008.2333333333333
+    },
+    {
+      "rally_start_seconds": 1014.9,
+      "rally_end_seconds": 1029.1333333333334
+    },
+    {
+      "rally_start_seconds": 1037.0333333333333,
+      "rally_end_seconds": 1047.0
+    },
+    {
+      "rally_start_seconds": 1052.3666666666666,
+      "rally_end_seconds": 1060.6666666666667
+    },
+    {
+      "rally_start_seconds": 1065.7,
+      "rally_end_seconds": 1071.4666666666667
+    },
+    {
+      "rally_start_seconds": 1079.3666666666666,
+      "rally_end_seconds": 1088.1
+    },
+    {
+      "rally_start_seconds": 1091.4333333333334,
+      "rally_end_seconds": 1108.4666666666667
+    },
+    {
+      "rally_start_seconds": 1121.2666666666667,
+      "rally_end_seconds": 1132.7666666666667
+    },
+    {
+      "rally_start_seconds": 1133.7333333333333,
+      "rally_end_seconds": 1144.5666666666666
+    },
+    {
+      "rally_start_seconds": 1154.9,
+      "rally_end_seconds": 1160.0666666666666
+    },
+    {
+      "rally_start_seconds": 1173.5666666666666,
+      "rally_end_seconds": 1186.3333333333333
+    }
+  ],
+  "annotation_source": "user-labeled FCP7 XML"
+}

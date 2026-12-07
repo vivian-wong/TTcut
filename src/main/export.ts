@@ -133,6 +133,8 @@ export const OUTPUT_LABELS: Record<ExportRequest['selection']['mode'], string> =
 };
 export const RALLY_FOLDER_LABEL = 'rallies';
 
+export const ALL_RALLIES_NAME = 'All rallies';
+
 export function rallyClipName(position: number): string {
   return `Rally ${String(position).padStart(3, '0')}`;
 }
@@ -187,7 +189,7 @@ async function chooseOutput(window: BrowserWindow, input: string, request: Expor
   const label = (request.mode_label ?? OUTPUT_LABELS[request.selection.mode]).replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').trim();
   if (request.destination === 'source') return uniqueOutput(input, label || OUTPUT_LABELS[request.selection.mode]);
   const result = await dialog.showSaveDialog(window, {
-    title: 'Save TTcut video',
+    title: 'Save edited video',
     defaultPath: path.join(path.dirname(input), `${base} - ${OUTPUT_LABELS[request.selection.mode]}.mp4`),
     filters: [{ name: 'MP4 video', extensions: ['mp4'] }],
   });
@@ -902,7 +904,7 @@ async function executeCustomArtifactExport(
   window: BrowserWindow,
   taskId: string,
   record: Awaited<ReturnType<ReturnType<typeof getHistoryStore>['open']>>,
-  outputs: { rallyVideos: boolean; premiereXml: boolean },
+  outputs: { rallyVideos: boolean; premiereXml: boolean; allRallies: boolean },
   segments: readonly ValidatedCustomExportSegment[],
   outputDirectory: string,
   components: (UsableMediaComponents & { mediaEncoder: MediaEncoder }) | null,
@@ -914,6 +916,8 @@ async function executeCustomArtifactExport(
   const failedRallies: CustomArtifactFailure[] = [];
   let premiereXml: CustomArtifactExportResult['premiereXml'] = null;
   let xmlFailure: CustomArtifactFailure | null = null;
+  let allRalliesVideo: { outputPath: string } | null = null;
+  let allRalliesFailed = false;
   const sendError = (code: string, message: string) => {
     if (!terminalEvent && markTaskTerminal(taskId)) terminalEvent = { type: 'error', taskId, code, message };
   };
@@ -1047,6 +1051,37 @@ async function executeCustomArtifactExport(
       }
     }
 
+    // The rally files were all encoded the same way, so joining them is a stream copy.
+    if (outputs.allRallies && components && rallyVideos.length > 0) {
+      assertExportNotCancelled(taskId);
+      const filename = `${ALL_RALLIES_NAME}.mp4`;
+      const finalPath = path.join(outputDirectory, filename);
+      const partialPath = path.join(outputDirectory, `.${filename}.${taskId}.partial.mp4`);
+      const manifest = path.join(outputDirectory, `.${taskId}.ffconcat`);
+      const clipSeconds = segments
+        .filter((segment) => rallyVideos.some((video) => video.clipId === segment.clipId))
+        .reduce((total, segment) => total + segment.end - segment.start, 0);
+      try {
+        send(window, { type: 'progress', data: { taskId, kind: 'export', stage: 'concatenating', percent: 96, current: segments.length, total: segments.length } });
+        await writeFile(manifest, buildConcatManifest(rallyVideos.map((video) => video.outputPath)), 'utf8');
+        await runFfmpeg(window, taskId, components.ffmpeg, buildConcatArgs(manifest, partialPath, analysis.video, true),
+          Math.max(0.001, clipSeconds), 'concatenating');
+        const validation = await validateExportOutput(
+          partialPath, { targetSeconds: clipSeconds, segmentCount: rallyVideos.length }, analysis.video, 'normalized', signal);
+        await logExportTiming(taskId, 'All rallies timing', validation.timing, analysis.video);
+        assertExportNotCancelled(taskId);
+        await rename(partialPath, finalPath);
+        allRalliesVideo = { outputPath: finalPath };
+      } catch (error) {
+        if (exportCode(error) === 'EXPORT_CANCELLED' || getTaskController(taskId)?.cancelRequested) throw error;
+        allRalliesFailed = true;
+        await rm(partialPath, { force: true }).catch(() => undefined);
+        await logLine(taskId, 'ERROR', `All-rallies video failed: ${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        await rm(manifest, { force: true }).catch(() => undefined);
+      }
+    }
+
     assertExportNotCancelled(taskId);
     if (!rallyVideos.length && !premiereXml) throw new Error('CUSTOM_ARTIFACT_EXPORT_FAILED');
     const result: CustomArtifactExportResult = {
@@ -1055,11 +1090,12 @@ async function executeCustomArtifactExport(
       analysisId: record.id,
       outputDirectory,
       partialSuccess: (rallyVideos.length > 0 || premiereXml !== null)
-        && (failedRallies.length > 0 || xmlFailure !== null),
+        && (failedRallies.length > 0 || xmlFailure !== null || allRalliesFailed),
       rallyVideos,
       failedRallies,
       premiereXml,
       xmlFailure,
+      ...(outputs.allRallies ? { allRalliesVideo, allRalliesFailed } : {}),
     };
     send(window, { type: 'progress', data: { taskId, kind: 'export', stage: 'complete', percent: 100, current: segments.length, total: segments.length } });
     if (markTaskTerminal(taskId)) terminalEvent = { type: 'export-result', taskId, data: result };
@@ -1104,7 +1140,8 @@ export async function startExport(window: BrowserWindow, rawRequest: ExportReque
     ? validateAndBuildCustomCutGroups(analysis, selection.segments)
     : [...createCutGroups(analysis, selection)].sort((left, right) => left.start - right.start);
   if (!groups.length) throw new Error('NO_RALLIES');
-  if (artifactExport && (!customSegments || outputs.combinedVideo)) throw new Error('INVALID_EXPORT_OUTPUTS');
+  // A combined video alongside artifacts is the rally files joined, so it needs rally videos.
+  if (artifactExport && (!customSegments || (outputs.combinedVideo && !outputs.rallyVideos))) throw new Error('INVALID_EXPORT_OUTPUTS');
   const needsMedia = outputs.combinedVideo || outputs.rallyVideos;
   const components = needsMedia ? await resolveUsableMediaComponents() : null;
   const mediaAvailable = Boolean(components?.ffmpeg && components.ffprobe && components.mediaEncoder !== 'unavailable');
@@ -1130,7 +1167,7 @@ export async function startExport(window: BrowserWindow, rawRequest: ExportReque
         window,
         taskId,
         record,
-        { rallyVideos: outputs.rallyVideos, premiereXml: outputs.premiereXml },
+        { rallyVideos: outputs.rallyVideos, premiereXml: outputs.premiereXml, allRallies: outputs.combinedVideo && outputs.rallyVideos },
         customSegments!,
         outputDirectory,
         usableComponents,

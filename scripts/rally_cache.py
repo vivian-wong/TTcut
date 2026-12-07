@@ -177,6 +177,10 @@ def main() -> int:
     meta["bounce_frames"] = list(bounces)
     meta["bounce_seconds"] = round(time.perf_counter() - started, 2)
     meta["bounce_sources"] = _source_hashes(BOUNCE_SOURCES)
+    if args.calibration:
+        calibration_payload = json.loads(Path(args.calibration).read_text())
+        if isinstance(calibration_payload.get("table_analysis"), dict):
+            meta["table_analysis"] = calibration_payload["table_analysis"]
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
     print(f"  {len(bounces)} bounces -> {meta_path.name}")
     print(f"wrote {trajectory_path.name} ({trajectory_path.stat().st_size / 1e6:.2f} MB)")
